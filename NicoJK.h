@@ -239,6 +239,7 @@ private:
 	std::vector<RPL_ELEM> rplList_;
 	char cookie_[2048];
 	bool bDragAcceptFiles_;
+	bool bOleInitialized_;
 
 	// 勢い窓
 	HWND hPanel_;
