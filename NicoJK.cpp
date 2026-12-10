@@ -3825,6 +3825,11 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				                                        auto it = logList_.begin(); std::advance(it, logIdx);
 				                                        selected = *it;
 				                                    }
+				                                    POINT ptCursor;
+				                                    if (GetCursorPos(&ptCursor)) {
+				                                        sx = ptCursor.x;
+				                                        sy = ptCursor.y;
+				                                    }
 				                                    SetForegroundWindow(hwndCap);
 				                                    UINT cmd = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, sx, sy, 0, hwndCap, nullptr);
 				                                    DestroyMenu(hMenu);
