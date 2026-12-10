@@ -1233,7 +1233,7 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 						              [fontStyle, selFontEm, &grPath, &selFont, &selFontFamily, &selFontFamilyEmoji,
 						               bCollectEmojiForD2D, &selFontEmoji, &t, foreColor, shadowOffset](
 						                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-						                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+						                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 						                      float oo = shadowOffset / 2 + 1;
 						                      t.emojiCalls.push_back({tstring(text, static_cast<size_t>(len)), origin.X - oo, origin.Y - oo,
 						                                               selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA()});
@@ -1253,9 +1253,9 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 						Gdiplus::SolidBrush brShadow(shadowColor);
 						// Win7においてU+2588の上端1ピクセルはみ出す現象がみられたため+1
 						MeasureString(g, t.text, selFont, selFontEmoji, selFontEm, pt + Gdiplus::PointF(shadowOffset, shadowOffset + 1), nullptr,
-						              [this, &brShadow, bCollectEmojiForD2D, &selFontEmoji, selFontEm, &t, shadowColor](
+						              [this, &brShadow, bCollectEmojiForD2D, &selFont, &selFontEmoji, selFontEm, &t, shadowColor](
 						                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-						                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+						                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 						                      t.emojiCalls.push_back({tstring(text, static_cast<size_t>(len)), origin.X, origin.Y,
 						                                               selFontEm, shadowColor.GetR(), shadowColor.GetG(), shadowColor.GetB(), 255});
 						                  } else {
@@ -1264,9 +1264,9 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 						              });
 						pgTexture_->SetCompositingMode(bAntiAlias_ ? Gdiplus::CompositingModeSourceOver : Gdiplus::CompositingModeSourceCopy);
 						MeasureString(g, t.text, selFont, selFontEmoji, selFontEm, pt + Gdiplus::PointF(0, 1), nullptr,
-						              [this, &br, bCollectEmojiForD2D, &selFontEmoji, selFontEm, &t, foreColor](
+						              [this, &br, bCollectEmojiForD2D, &selFont, &selFontEmoji, selFontEm, &t, foreColor](
 						                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-						                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+						                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 						                      t.emojiCalls.push_back({tstring(text, static_cast<size_t>(len)), origin.X, origin.Y,
 						                                               selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA()});
 						                  } else {
@@ -1310,7 +1310,7 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 					              [fontStyle, selFontEm, &grPath, &selFont, &selFontFamily, &selFontFamilyEmoji,
 					               bCollectEmojiForD2D, &selFontEmoji, this, foreColor, shadowOffset](
 					                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-					                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+					                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 					                      float oo = shadowOffset / 2 + 1;
 					                      emojiDrawCalls_.push_back({tstring(text, static_cast<size_t>(len)), origin.X - oo, origin.Y - oo,
 					                                                   selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA()});
@@ -1328,9 +1328,9 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 					g.SetCompositingMode(bAntiAlias_ ? Gdiplus::CompositingModeSourceOver : Gdiplus::CompositingModeSourceCopy);
 					Gdiplus::SolidBrush brShadow(shadowColor);
 					MeasureString(g, it->text, selFont, selFontEmoji, selFontEm, pt + Gdiplus::PointF(shadowOffset, shadowOffset + 1), nullptr,
-					              [&g, &brShadow, bCollectEmojiForD2D, &selFontEmoji, selFontEm, this, shadowColor](
+					              [&g, &brShadow, bCollectEmojiForD2D, &selFont, &selFontEmoji, selFontEm, this, shadowColor](
 					                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-					                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+					                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 					                      emojiDrawCalls_.push_back({tstring(text, static_cast<size_t>(len)), origin.X, origin.Y,
 					                                                   selFontEm, shadowColor.GetR(), shadowColor.GetG(), shadowColor.GetB(), 255});
 					                  } else {
@@ -1338,9 +1338,9 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 					                  }
 					              });
 					MeasureString(g, it->text, selFont, selFontEmoji, selFontEm, pt + Gdiplus::PointF(0, 1), nullptr,
-					              [&g, &br, bCollectEmojiForD2D, &selFontEmoji, selFontEm, this, foreColor](
+					              [&g, &br, bCollectEmojiForD2D, &selFont, &selFontEmoji, selFontEm, this, foreColor](
 					                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-					                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+					                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 					                      emojiDrawCalls_.push_back({tstring(text, static_cast<size_t>(len)), origin.X, origin.Y,
 					                                                   selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA()});
 					                  } else {
