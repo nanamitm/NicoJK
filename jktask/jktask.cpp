@@ -414,7 +414,7 @@ void PerTunerThread(std::recursive_mutex &workerLock, int processID, PER_TUNER_C
 					const char *rpl = &*it;
 					if (!strncmp(rpl, "<chat ", 6)) {
 						static const std::regex reChat("^<chat(?= )[^>]*? date=\"\\d+\".*>.*?</chat>");
-						static const std::regex reRefuge("^<[^>]*? nx_jikkyo=\"1\"| x_refuge=\"1\"");
+						static const std::regex reRefuge("^<[^>]*?(?: nx_jikkyo=\"1\"| x_refuge=\"1\")");
 						if (itEnd - it < CHAT_TAG_MAX && std::regex_match(rpl, reChat)) {
 							// nx_jikkyo|x_refuge属性(有志の避難所等による拡張)
 							bool bRefuge = std::regex_search(rpl, reRefuge);
