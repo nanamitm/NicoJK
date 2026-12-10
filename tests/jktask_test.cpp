@@ -182,6 +182,20 @@ void TestParseChSet5()
 	Check(r[6u << 16 | 7] == std::vector<int>({8}), name, "reads the last line without newline");
 }
 
+void TestIsRefugeChatTag()
+{
+	const char *name = "refuge";
+	Check(IsRefugeChatTag("<chat thread=\"1\" date=\"1\" nx_jikkyo=\"1\">a</chat>"), name, "detects nx_jikkyo=\"1\"");
+	Check(IsRefugeChatTag("<chat thread=\"1\" x_refuge=\"1\" date=\"1\">a</chat>"), name, "detects x_refuge=\"1\"");
+	Check(!IsRefugeChatTag("<chat thread=\"1\" date=\"1\">a</chat>"), name, "rejects a tag without the attributes");
+	Check(!IsRefugeChatTag("<chat thread=\"1\" date=\"1\" nx_jikkyo=\"0\">a</chat>"), name, "rejects nx_jikkyo with a value other than 1");
+	// 本文中の文字列を属性と取り違えない
+	Check(!IsRefugeChatTag("<chat thread=\"1\" date=\"1\">see x_refuge=\"1\"</chat>"), name, "ignores x_refuge=\"1\" in the comment text");
+	Check(!IsRefugeChatTag("<chat thread=\"1\" date=\"1\">see nx_jikkyo=\"1\"</chat>"), name, "ignores nx_jikkyo=\"1\" in the comment text");
+	// 属性名の一部が一致するだけのものは除く
+	Check(!IsRefugeChatTag("<chat thread=\"1\" date=\"1\" my_x_refuge=\"1\">a</chat>"), name, "requires a space before the attribute name");
+}
+
 void TestPrivateProfile()
 {
 	const char *name = "private-profile";
@@ -270,6 +284,7 @@ int main()
 	TestParseTunerStatus();
 	TestParseTunerStatusMalformed();
 	TestParseChSet5();
+	TestIsRefugeChatTag();
 	TestPrivateProfile();
 	TestCreateLockfile();
 	TestWriteToLogfile();
