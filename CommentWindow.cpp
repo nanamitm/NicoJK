@@ -353,6 +353,7 @@ CCommentWindow::CCommentWindow()
 	, rts_(0)
 	, chatCount_(0)
 	, currentWindowWidth_(-1)
+	, currentWindowHeight_(-1)
 	, autoHideCount_(0)
 	, parentSizedCount_(0)
 	, bUseOsd_(false)
@@ -1111,9 +1112,10 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 		// End CBlockLock
 		}
 
-		if (currentWindowWidth_ != width) {
+		if (currentWindowWidth_ != width || currentWindowHeight_ != height) {
 			// ウィンドウサイズが変わったのでテクスチャの破棄とコメントの描画サイズの再計測をする
 			currentWindowWidth_ = -1;
+			currentWindowHeight_ = -1;
 			textureList_.clear();
 		}
 		SetRect(prcUnused, 0, 0, width, height);
@@ -1373,6 +1375,7 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 			it->bDrew = true;
 		}
 		currentWindowWidth_ = width;
+		currentWindowHeight_ = height;
 
 		// 使われなかったテクスチャを消す
 		for (std::list<TEXTURE>::iterator it = textureList_.begin(); it != textureList_.end(); ) {
