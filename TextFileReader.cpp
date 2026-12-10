@@ -123,7 +123,7 @@ size_t CTextFileReader::ReadLine(char *text, size_t textMax)
 		text[textLen] = '\0';
 		if (lineLen < BUF_SIZE - 1) {
 			if (buf_[lineLen] == '\n') ++lineLen;
-			memmove(buf_, buf_ + lineLen, sizeof(buf_) - lineLen);
+			memmove(buf_, buf_ + lineLen, strlen(buf_ + lineLen) + 1);
 			if (textLen >= 1 && text[textLen-1] == '\r') {
 				text[--textLen] = '\0';
 			}
