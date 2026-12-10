@@ -1753,6 +1753,8 @@ void CNicoJK::RequestJkcnslLoginSettings(bool bAfterLogin)
 	if (loginSettingsStream_.Send(hForce_, WMS_LOGIN_SETTINGS, 'S', "")) {
 		loginSettingsState_ = bAfterLogin ? LOGIN_SETTINGS_STATE_QUERY_AFTER_LOGIN : LOGIN_SETTINGS_STATE_QUERY;
 		UpdateNicoLoginWindowState(TEXT("jkcnsl設定を取得しています。"));
+	} else {
+		UpdateNicoLoginWindowState(TEXT("jkcnsl設定の取得に失敗しました。"));
 	}
 }
 
