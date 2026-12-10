@@ -34,6 +34,17 @@ jobs:
       - name: Build
         run: msbuild /m /p:Configuration=Release /p:Platform=${{ matrix.platform }} NicoJK.sln
 
+      # 単体テストはプラグイン本体と同じ文字セット(Unicode)でビルドする
+      - name: Test
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VSDIR=%%i"
+          if "${{ matrix.platform }}"=="Win32" (set ARCH=x86) else (set ARCH=x64)
+          call "%VSDIR%\VC\Auxiliary\Build\vcvarsall.bat" %ARCH% || exit /b 1
+          mkdir test-out && cd test-out || exit /b 1
+          cl /nologo /EHsc /W4 /utf-8 /DUNICODE /D_UNICODE ..\tests\importlog_test.cpp ..\ImportLogUtil.cpp /Fe:importlog_test.exe || exit /b 1
+          .\importlog_test.exe
+
   linux:
     # jkimlog / jkrdlog / jktask と、それらが共有する JKStream 等のUnix向けコード
     runs-on: ubuntu-latest
@@ -43,3 +54,6 @@ jobs:
 
       - name: Build
         run: make -j"$(nproc)"
+
+      - name: Test
+        run: make -C tests check
