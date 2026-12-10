@@ -2670,6 +2670,7 @@ LRESULT CALLBACK CNicoJK::LoginWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, L
 			for (int id : buttonIds) {
 				HWND hButton = GetDlgItem(hwnd, id);
 				if (hButton) {
+					SendMessage(hButton, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
 					SetWindowSubclass(hButton, LoginButtonSubclassProc, 1, reinterpret_cast<DWORD_PTR>(pThis));
 				}
 			}
@@ -2811,20 +2812,30 @@ LRESULT CALLBACK CNicoJK::LoginWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, L
 				if (hOldFont) SelectObject(dis->hDC, hOldFont);
 				return TRUE;
 			}
+			TCHAR szText[64];
+			GetWindowText(dis->hwndItem, szText, _countof(szText));
+			HFONT hFont = reinterpret_cast<HFONT>(SendMessage(dis->hwndItem, WM_GETFONT, 0, 0));
+			HFONT hOldFont = hFont ? reinterpret_cast<HFONT>(SelectObject(dis->hDC, hFont)) : nullptr;
 			HTHEME hTheme = OpenThemeData(dis->hwndItem, L"BUTTON");
 			if (hTheme) {
 				int iStateId = PBS_NORMAL;
 				if (bDisabled)     iStateId = PBS_DISABLED;
 				else if (bPressed) iStateId = PBS_PRESSED;
 				else if (bHot)     iStateId = PBS_HOT;
-				TCHAR szText[64];
-				GetWindowText(dis->hwndItem, szText, _countof(szText));
 				DrawThemeBackground(hTheme, dis->hDC, BP_PUSHBUTTON, iStateId, &dis->rcItem, nullptr);
 				DrawThemeText(hTheme, dis->hDC, BP_PUSHBUTTON, iStateId, szText, -1, DT_CENTER | DT_VCENTER | DT_SINGLELINE, 0, &dis->rcItem);
 				CloseThemeData(hTheme);
-				return TRUE;
+			} else {
+				UINT uState = DFCS_BUTTONPUSH;
+				if (bDisabled)     uState |= DFCS_INACTIVE;
+				else if (bPressed) uState |= DFCS_PUSHED;
+				DrawFrameControl(dis->hDC, &dis->rcItem, DFC_BUTTON, uState);
+				SetBkMode(dis->hDC, TRANSPARENT);
+				SetTextColor(dis->hDC, GetSysColor(bDisabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT));
+				DrawText(dis->hDC, szText, -1, &dis->rcItem, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 			}
-			break;
+			if (hOldFont) SelectObject(dis->hDC, hOldFont);
+			return TRUE;
 		}
 	case WM_DESTROY:
 		if (pThis) {
