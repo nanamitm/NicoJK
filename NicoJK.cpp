@@ -254,6 +254,7 @@ bool CNicoJK::RPL_ELEM::SetPattern(LPCTSTR patt)
 
 CNicoJK::CNicoJK()
 	: bDragAcceptFiles_(false)
+	, bOleInitialized_(false)
 	, hPanel_(nullptr)
 	, hPanelPopup_(nullptr)
 	, hForce_(nullptr)
@@ -325,7 +326,13 @@ bool CNicoJK::GetPluginInfo(TVTest::PluginInfo *pInfo)
 
 bool CNicoJK::Initialize()
 {
-	OleInitialize(nullptr);
+	bOleInitialized_ = SUCCEEDED(OleInitialize(nullptr));
+	auto cleanupOleOnFail = [this]() {
+		if (bOleInitialized_) {
+			OleUninitialize();
+			bOleInitialized_ = false;
+		}
+	};
 	// ウィンドウクラスを登録
 	WNDCLASSEX wcPanel = {};
 	wcPanel.cbSize = sizeof(wcPanel);
@@ -334,6 +341,7 @@ bool CNicoJK::Initialize()
 	wcPanel.hInstance = g_hinstDLL;
 	wcPanel.lpszClassName = TEXT("ru.jk.panel");
 	if (RegisterClassEx(&wcPanel) == 0) {
+		cleanupOleOnFail();
 		return false;
 	}
 	WNDCLASSEX wcPanelPopup = {};
@@ -343,6 +351,7 @@ bool CNicoJK::Initialize()
 	wcPanelPopup.hInstance = g_hinstDLL;
 	wcPanelPopup.lpszClassName = TEXT("ru.jk.panelpopup");
 	if (RegisterClassEx(&wcPanelPopup) == 0) {
+		cleanupOleOnFail();
 		return false;
 	}
 	WNDCLASSEX wc = {};
@@ -353,6 +362,7 @@ bool CNicoJK::Initialize()
 	wc.hbrBackground = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
 	wc.lpszClassName = TEXT("ru.jk.force");
 	if (RegisterClassEx(&wc) == 0) {
+		cleanupOleOnFail();
 		return false;
 	}
 	WNDCLASSEX wcHelp = {};
@@ -364,6 +374,7 @@ bool CNicoJK::Initialize()
 	wcHelp.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
 	wcHelp.lpszClassName = TEXT("ru.jk.help");
 	if (RegisterClassEx(&wcHelp) == 0) {
+		cleanupOleOnFail();
 		return false;
 	}
 	WNDCLASSEX wcLogin = {};
@@ -375,6 +386,7 @@ bool CNicoJK::Initialize()
 	wcLogin.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
 	wcLogin.lpszClassName = TEXT("ru.jk.login");
 	if (RegisterClassEx(&wcLogin) == 0) {
+		cleanupOleOnFail();
 		return false;
 	}
 	// 初期化処理
@@ -399,6 +411,7 @@ bool CNicoJK::Initialize()
 	// フィルタグラフを取得できないバージョンではAPIフックを使う
 	bool bSetHookOsdCompositor = m_pApp->GetVersion() < TVTest::MakeVersion(0, 9, 0);
 	if (!commentWindow_.Initialize(g_hinstDLL, &bEnableOsdCompositor, bSetHookOsdCompositor)) {
+		cleanupOleOnFail();
 		return false;
 	}
 	if (bEnableOsdCompositor) {
@@ -468,7 +481,6 @@ bool CNicoJK::Initialize()
 
 bool CNicoJK::Finalize()
 {
-	OleUninitialize();
 	// 終了処理
 	TogglePlugin(false);
 	// パネルウィンドウを破棄
@@ -481,6 +493,10 @@ bool CNicoJK::Finalize()
 		bDragAcceptFiles_ = false;
 	}
 	commentWindow_.Finalize();
+	if (bOleInitialized_) {
+		OleUninitialize();
+		bOleInitialized_ = false;
+	}
 	return true;
 }
 
