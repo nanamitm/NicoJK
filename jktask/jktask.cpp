@@ -185,6 +185,14 @@ void ParseChSet5(const char *s, std::unordered_map<DWORD, std::vector<int>> &r)
 	}
 }
 
+// nx_jikkyo|x_refuge属性(有志の避難所等による拡張)をもつタグかどうか
+// 属性はタグの開始部分(最初の'>'まで)にあるものだけを見る
+bool IsRefugeChatTag(const char *tag)
+{
+	static const std::regex re("^<[^>]*?(?: nx_jikkyo=\"1\"| x_refuge=\"1\")");
+	return std::regex_search(tag, re);
+}
+
 void ParseTunerProcessStatusInfoList(std::vector<unsigned char> &data, std::unordered_map<int, std::pair<DWORD, bool>> &r)
 {
 	if (data.size() < 8) {
@@ -423,10 +431,9 @@ void PerTunerThread(std::recursive_mutex &workerLock, int processID, PER_TUNER_C
 					const char *rpl = &*it;
 					if (!strncmp(rpl, "<chat ", 6)) {
 						static const std::regex reChat("^<chat(?= )[^>]*? date=\"\\d+\".*>.*?</chat>");
-						static const std::regex reRefuge("^<[^>]*?(?: nx_jikkyo=\"1\"| x_refuge=\"1\")");
 						if (itEnd - it < CHAT_TAG_MAX && std::regex_match(rpl, reChat)) {
 							// nx_jikkyo|x_refuge属性(有志の避難所等による拡張)
-							bool bRefuge = std::regex_search(rpl, reRefuge);
+							bool bRefuge = IsRefugeChatTag(rpl);
 							bool bReceivingPastChat = bRefuge ? bRefugeReceivingPastChat : bNicoReceivingPastChat;
 							// ログの不整合を避けるため過去のコメントは保存しない
 							if (!bReceivingPastChat) {
