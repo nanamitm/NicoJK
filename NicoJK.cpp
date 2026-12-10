@@ -4412,7 +4412,7 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 							if (logListDisplayedSize_ > 0) --logListDisplayedSize_;
 						}
 						int newCount = (int)logList_.size() - (int)logListDisplayedSize_;
-						if (newCount < 0) {
+						if (newCount < 0 || (logListDisplayedSize_ == 0 && !logList_.empty())) {
 							logListDisplayedSize_ = 0;
 							SendLogWV2Reload();
 							logListDisplayedSize_ = (int)logList_.size();
