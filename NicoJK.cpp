@@ -2894,6 +2894,7 @@ static std::wstring LogColorToHex(COLORREF cr) {
 
 static std::wstring LogJsonEsc(const wchar_t* s) {
 	std::wstring r;
+	if (!s) return r;
 	for (; *s; ++s) {
 		switch (*s) {
 		case L'"':  r += L"\\\""; break;
@@ -3204,10 +3205,9 @@ void CNicoJK::ApplyLogWV2Theme()
 	swprintf_s(msg, L"{\"cmd\":\"thm\",\"bg\":\"%s\",\"fg\":\"%s\",\"sb\":\"%s\"}",
 	    LogColorToHex(bg).c_str(), LogColorToHex(fg).c_str(), LogColorToHex(sb).c_str());
 	pLogWV2_->PostWebMessageAsString(msg);
-	wchar_t fnt[LF_FACESIZE + 64];
-	swprintf_s(fnt, L"{\"cmd\":\"fnt\",\"nm\":\"%s\",\"sz\":%d}",
-	    LogJsonEsc(s_.forceFontName).c_str(), s_.forceFontSize);
-	pLogWV2_->PostWebMessageAsString(fnt);
+	std::wstring fnt = L"{\"cmd\":\"fnt\",\"nm\":\"" + LogJsonEsc(s_.forceFontName) +
+	    L"\",\"sz\":" + std::to_wstring(s_.forceFontSize) + L"}";
+	pLogWV2_->PostWebMessageAsString(fnt.c_str());
 	pLogWV2_->PostWebMessageAsString(currentJK_ >= 0 ?
 		L"{\"cmd\":\"input_visible\",\"show\":true}" :
 		L"{\"cmd\":\"input_visible\",\"show\":false}");
@@ -3228,14 +3228,13 @@ void CNicoJK::ApplyLogWV2Theme()
 
 void CNicoJK::SendLogWV2AboneUpdate(LPCTSTR marker, bool state)
 {
-	if (!pLogWV2_ || !logWV2Ready_) return;
+	if (!pLogWV2_ || !logWV2Ready_ || !marker) return;
 	// DOM の data-m は "a:" プレフィックスを除いて格納されているため合わせる
 	const wchar_t* m = marker;
-	if (m && !wcsncmp(m, L"a:", 2)) m += 2;
-	wchar_t msg[300];
-	swprintf_s(msg, L"{\"cmd\":\"ab\",\"m\":\"%s\",\"s\":%s}",
-	    LogJsonEsc(m).c_str(), state ? L"true" : L"false");
-	pLogWV2_->PostWebMessageAsString(msg);
+	if (!wcsncmp(m, L"a:", 2)) m += 2;
+	std::wstring msg = L"{\"cmd\":\"ab\",\"m\":\"" + LogJsonEsc(m) +
+	    L"\",\"s\":" + (state ? L"true" : L"false") + L"}";
+	pLogWV2_->PostWebMessageAsString(msg.c_str());
 }
 
 void CNicoJK::SendForceListWV2Update()
@@ -3267,9 +3266,11 @@ void CNicoJK::SendForceListWV2Update()
 		json += LogJsonEsc(it.name.c_str());
 		// 接続中ストリームの先頭2文字を si として送信
 		const std::string& sid = it.chatStreamID.empty() ? it.refugeChatStreamID : it.chatStreamID;
-		json += L"\",\"si\":\"";
+		std::wstring si;
 		for (int i = 0; i < 2 && i < (int)sid.size(); ++i)
-			json += static_cast<wchar_t>(static_cast<unsigned char>(sid[i]));
+			si += static_cast<wchar_t>(static_cast<unsigned char>(sid[i]));
+		json += L"\",\"si\":\"";
+		json += LogJsonEsc(si.c_str());
 		json += L"\",\"ev\":\"";
 		json += LogJsonEsc(pEventName->c_str());
 		json += L"\"}";
@@ -3771,8 +3772,41 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				                                        if (p == std::wstring::npos) return std::wstring();
 				                                        p += nd.size(); std::wstring r;
 				                                        while (p < s.size() && s[p] != L'"') {
-				                                            if (s[p] == L'\\' && p+1 < s.size()) { ++p; r += s[p]; }
-				                                            else r += s[p]; ++p;
+				                                            if (s[p] == L'\\' && p + 1 < s.size()) {
+				                                                ++p;
+				                                                switch (s[p]) {
+				                                                case L'"':  r += L'"';  break;
+				                                                case L'\\': r += L'\\'; break;
+				                                                case L'/':  r += L'/';  break;
+				                                                case L'b':  r += L'\b'; break;
+				                                                case L'f':  r += L'\f'; break;
+				                                                case L'n':  r += L'\n'; break;
+				                                                case L'r':  r += L'\r'; break;
+				                                                case L't':  r += L'\t'; break;
+				                                                case L'u':
+				                                                    if (p + 4 < s.size()) {
+				                                                        unsigned int code = 0;
+				                                                        bool ok = true;
+				                                                        for (int hi = 1; hi <= 4; ++hi) {
+				                                                            wchar_t ch = s[p + hi];
+				                                                            code <<= 4;
+				                                                            if (ch >= L'0' && ch <= L'9') code |= (ch - L'0');
+				                                                            else if (ch >= L'a' && ch <= L'f') code |= (ch - L'a' + 10);
+				                                                            else if (ch >= L'A' && ch <= L'F') code |= (ch - L'A' + 10);
+				                                                            else { ok = false; break; }
+				                                                        }
+				                                                        if (ok) { r += static_cast<wchar_t>(code); p += 4; }
+				                                                        else r += L'u';
+				                                                    } else {
+				                                                        r += L'u';
+				                                                    }
+				                                                    break;
+				                                                default: r += s[p]; break;
+				                                                }
+				                                            } else {
+				                                                r += s[p];
+				                                            }
+				                                            ++p;
 				                                        }
 				                                        return r;
 				                                    };
