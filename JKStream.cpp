@@ -63,7 +63,21 @@ void CJKStream::Close()
 bool CJKStream::CreateWorker()
 {
 	if (workerThread_.joinable()) {
-		return true;
+#ifdef _WIN32
+		if (WaitForSingleObject(workerThread_.native_handle(), 0) == WAIT_TIMEOUT) {
+			return true;
+		}
+#else
+		bool bDestroyed;
+		{
+			lock_recursive_mutex lock(workerLock_);
+			bDestroyed = bWorkerDestroyed_;
+		}
+		if (!bDestroyed) {
+			return true;
+		}
+#endif
+		Close();
 	}
 	bContinueWorker_ = true;
 	workerEvent_.Reset();
@@ -303,6 +317,14 @@ void CJKStream::WorkerThread()
 	CloseHandle(hWritePipe);
 	CloseHandle(hReadPipe);
 	CloseHandle(olEvents[1]);
+	bool bNotify = false;
+	{
+		lock_recursive_mutex lock(workerLock_);
+		bNotify = bOpened_ && !bStopWorker_;
+	}
+	if (bNotify) {
+		PostMessage(hwndRecv_, recvMsg_, 0, 0);
+	}
 #else
 	char buf[8192];
 	for (;;) {
@@ -354,6 +376,9 @@ void CJKStream::WorkerThread()
 	close(readPipe);
 	lock_recursive_mutex lock(workerLock_);
 	bWorkerDestroyed_ = true;
+	if (bOpened_ && !bStopWorker_) {
+		recvEvent_->Set();
+	}
 #endif
 }
 
@@ -416,40 +441,47 @@ bool CJKStream::Send(CAutoResetEvent *recvEvent, char command, const char *buf)
 int CJKStream::ProcessRecv(std::vector<char> &recvBuf)
 {
 	if (workerThread_.joinable() && bOpened_) {
-		lock_recursive_mutex lock(workerLock_);
-		std::vector<char>::iterator it = recvBuf_.begin();
-		for (;;) {
-			// LF単位で受信
-			std::vector<char>::iterator itEnd = std::find(it, recvBuf_.end(), '\n');
-			if (itEnd == recvBuf_.end()) {
-				break;
-			}
-			++itEnd;
-			char c = *it;
-			if (c == '.' || c == '!' || c == '?') {
-				// プロセス側がストリームを閉じた
-				recvBuf_.erase(recvBuf_.begin(), itEnd);
-				bOpened_ = false;
-				return bShutdown_ || c != '.' ? -1 : -2;
-			}
-			if (c == '-') {
-				// 受信
-				for (++it; it != itEnd; ++it) {
-					// CRは無視
-					if (*it != '\r') {
-						recvBuf.push_back(*it);
+		bool bWorkerDead = false;
+		{
+			lock_recursive_mutex lock(workerLock_);
+			std::vector<char>::iterator it = recvBuf_.begin();
+			for (;;) {
+				// LF単位で受信
+				std::vector<char>::iterator itEnd = std::find(it, recvBuf_.end(), '\n');
+				if (itEnd == recvBuf_.end()) {
+					break;
+				}
+				++itEnd;
+				char c = *it;
+				if (c == '.' || c == '!' || c == '?') {
+					// プロセス側がストリームを閉じた
+					recvBuf_.erase(recvBuf_.begin(), itEnd);
+					bOpened_ = false;
+					return bShutdown_ || c != '.' ? -1 : -2;
+				}
+				if (c == '-') {
+					// 受信
+					for (++it; it != itEnd; ++it) {
+						// CRは無視
+						if (*it != '\r') {
+							recvBuf.push_back(*it);
+						}
 					}
 				}
+				it = itEnd;
 			}
-			it = itEnd;
-		}
-		recvBuf_.erase(recvBuf_.begin(), it);
+			recvBuf_.erase(recvBuf_.begin(), it);
 #ifdef _WIN32
-		if (WaitForSingleObject(workerThread_.native_handle(), 0) != WAIT_TIMEOUT) {
+			if (WaitForSingleObject(workerThread_.native_handle(), 0) != WAIT_TIMEOUT) {
 #else
-		if (bWorkerDestroyed_) {
+			if (bWorkerDestroyed_) {
 #endif
-			bOpened_ = false;
+				bOpened_ = false;
+				bWorkerDead = true;
+			}
+		}
+		if (bWorkerDead) {
+			Close();
 			return -1;
 		}
 	}
