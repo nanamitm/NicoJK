@@ -63,11 +63,6 @@ void CJKStream::Close()
 bool CJKStream::CreateWorker()
 {
 	if (workerThread_.joinable()) {
-#ifdef _WIN32
-		if (WaitForSingleObject(workerThread_.native_handle(), 0) == WAIT_TIMEOUT) {
-			return true;
-		}
-#else
 		bool bDestroyed;
 		{
 			lock_recursive_mutex lock(workerLock_);
@@ -76,7 +71,6 @@ bool CJKStream::CreateWorker()
 		if (!bDestroyed) {
 			return true;
 		}
-#endif
 		Close();
 	}
 	bContinueWorker_ = true;
@@ -228,9 +222,9 @@ void CJKStream::WorkerThread()
 		workerEvent_.Set();
 		return;
 	}
-	bWorkerDestroyed_ = false;
 #endif
 
+	bWorkerDestroyed_ = false;
 	bContinueWorker_ = false;
 	bStopWorker_ = false;
 	bOpened_ = false;
@@ -319,7 +313,9 @@ void CJKStream::WorkerThread()
 	CloseHandle(olEvents[1]);
 	bool bNotify = false;
 	{
+		// ProcessRecv()がスレッドの終了を待たずに検知できるよう、通知前にフラグを立てる
 		lock_recursive_mutex lock(workerLock_);
+		bWorkerDestroyed_ = true;
 		bNotify = bOpened_ && !bStopWorker_;
 	}
 	if (bNotify) {
@@ -471,11 +467,7 @@ int CJKStream::ProcessRecv(std::vector<char> &recvBuf)
 				it = itEnd;
 			}
 			recvBuf_.erase(recvBuf_.begin(), it);
-#ifdef _WIN32
-			if (WaitForSingleObject(workerThread_.native_handle(), 0) != WAIT_TIMEOUT) {
-#else
 			if (bWorkerDestroyed_) {
-#endif
 				bOpened_ = false;
 				bWorkerDead = true;
 			}
