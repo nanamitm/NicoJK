@@ -1649,11 +1649,9 @@ void CNicoJK::ShowLocalCommandHelp()
 {
 	if (!hHelpWindow_) {
 		RECT rc = {};
-		if (hForce_) {
-			GetWindowRect(hForce_, &rc);
-		}
-		int x = rc.left ? rc.left + 32 : CW_USEDEFAULT;
-		int y = rc.top ? rc.top + 32 : CW_USEDEFAULT;
+		bool bHasRect = hForce_ && GetWindowRect(hForce_, &rc);
+		int x = bHasRect ? rc.left + 32 : CW_USEDEFAULT;
+		int y = bHasRect ? rc.top + 32 : CW_USEDEFAULT;
 		int w = 520;
 		int h = 320;
 		hHelpWindow_ = CreateWindowEx(WS_EX_TOOLWINDOW, TEXT("ru.jk.help"), TEXT("NicoJK - ローカルコマンド"),
@@ -1674,11 +1672,9 @@ void CNicoJK::ShowNicoLoginWindow()
 {
 	if (!hLoginWindow_) {
 		RECT rc = {};
-		if (hForce_) {
-			GetWindowRect(hForce_, &rc);
-		}
-		int x = rc.left ? rc.left + 48 : CW_USEDEFAULT;
-		int y = rc.top ? rc.top + 48 : CW_USEDEFAULT;
+		bool bHasRect = hForce_ && GetWindowRect(hForce_, &rc);
+		int x = bHasRect ? rc.left + 48 : CW_USEDEFAULT;
+		int y = bHasRect ? rc.top + 48 : CW_USEDEFAULT;
 		int w = 520;
 		int h = 230;
 		hLoginWindow_ = CreateWindowEx(WS_EX_TOOLWINDOW, TEXT("ru.jk.login"), TEXT("NicoJK - ニコニコログイン"),
