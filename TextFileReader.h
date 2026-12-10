@@ -15,6 +15,7 @@ public:
 	size_t ReadLine(char *text, size_t textMax);
 	size_t ReadLastLine(char *text, size_t textMax);
 	LONGLONG Seek(LONGLONG scale);
+	LONGLONG Tell() const;
 	bool IsOpen() const { return fp_ || zipf_; }
 #ifdef _WIN32
 	static void *TfopenSFileFuncForZlib(void *opaque, const void *filename, int mode);

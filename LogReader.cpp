@@ -144,8 +144,10 @@ bool CLogReader::Read(int jkID, const std::function<void(LPCTSTR)> &onMessage, c
 						if (-32 * 1024 < moveSize && moveSize < 32 * 1024) {
 							// tmToReadよりも確実に過去になる位置まで戻す
 							readLogfile_.Seek(-scale);
-							// シーク直後の中途半端な1行を読み飛ばす
-							readLogfile_.ReadLine(middle, 1);
+							// ファイル先頭以外ならシーク直後の中途半端な1行を読み飛ばす
+							if (readLogfile_.Tell() > 0) {
+								readLogfile_.ReadLine(middle, 1);
+							}
 							break;
 						}
 						readLogfile_.ReadLine(middle, 1);
