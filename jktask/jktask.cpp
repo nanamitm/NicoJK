@@ -549,6 +549,37 @@ void PerTunerThread(std::recursive_mutex &workerLock, int processID, PER_TUNER_C
 	lock_recursive_mutex lock(workerLock);
 	ctx.bStopped = true;
 }
+
+// processMapにないチューナープロセスのスレッドに停止を要求し、停止したスレッドを回収する
+// 停止を要求済みのスレッドは、同じプロセスIDが再び現れても停止を待って回収する
+void StopAndReapTunerThreads(std::recursive_mutex &workerLock, std::map<int, std::unique_ptr<PER_TUNER_CONTEXT>> &perTunerMap,
+                             const std::unordered_map<int, std::pair<DWORD, bool>> &processMap)
+{
+	for (auto it = perTunerMap.begin(); it != perTunerMap.end();) {
+		if (!processMap.count(it->first) || it->second->bStop) {
+			if (!it->second->bStop) {
+				fprintf(stderr, "Info: Stopping the thread for tuner process %d.\n", it->first);
+				lock_recursive_mutex lock(workerLock);
+				it->second->bStop = true;
+				it->second->recvEvent.Set();
+			}
+			bool bStopped;
+			{
+				lock_recursive_mutex lock(workerLock);
+				bStopped = it->second->bStopped;
+			}
+			if (bStopped) {
+				it->second->workerThread.join();
+				fprintf(stderr, "Info: Stopped the thread for tuner process %d.\n", it->first);
+				perTunerMap.erase(it++);
+			} else {
+				++it;
+			}
+		} else {
+			++it;
+		}
+	}
+}
 }
 
 int main(int argc, char **argv)
@@ -615,30 +646,7 @@ int main(int argc, char **argv)
 				}
 			}
 
-			for (auto it = perTunerMap.begin(); it != perTunerMap.end();) {
-				if (!processMap.count(it->first) || it->second->bStop) {
-					if (!it->second->bStop) {
-						fprintf(stderr, "Info: Stopping the thread for tuner process %d.\n", it->first);
-						lock_recursive_mutex lock(workerLock);
-						it->second->bStop = true;
-						it->second->recvEvent.Set();
-					}
-					bool bStopped;
-					{
-						lock_recursive_mutex lock(workerLock);
-						bStopped = it->second->bStopped;
-					}
-					if (bStopped) {
-						it->second->workerThread.join();
-						fprintf(stderr, "Info: Stopped the thread for tuner process %d.\n", it->first);
-						perTunerMap.erase(it++);
-					} else {
-						++it;
-					}
-				} else {
-					++it;
-				}
-			}
+			StopAndReapTunerThreads(workerLock, perTunerMap, processMap);
 
 			static const char iniPath[] = JKTASK_BASE_DIR "/jktask.ini";
 			for (auto process : processMap) {
