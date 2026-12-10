@@ -18,11 +18,18 @@ bool TxtToLocalFormat(LPCTSTR srcPath, const std::function<FILE *(unsigned int &
 #endif
 	    ) {
 		std::unique_ptr<FILE, fclose_deleter> fpSrc(fp);
-		const std::regex re("<chat(?= )[^>]*? date=\"(\\d+)\"[^]*\n");
+		const std::regex re("<chat(?= )[^>]*? date=\"(\\d+)\"[^\r\n]*\r?\n?");
 		std::cmatch m;
 		char buf[8192];
 		bool bFound = false;
 		while (fgets(buf, sizeof(buf), fpSrc.get())) {
+			size_t bufLen = strlen(buf);
+			if (bufLen == sizeof(buf) - 1 && buf[bufLen - 1] != '\n') {
+				// バッファに収まらない行は途中で切れたタグを書き出さないよう、行末まで読み飛ばす
+				int c;
+				while ((c = fgetc(fpSrc.get())) != EOF && c != '\n');
+				continue;
+			}
 			if (std::regex_match(buf, m, re)) {
 				// chatタグが1行以上見つかれば成功
 				bFound = true;
@@ -31,7 +38,10 @@ bool TxtToLocalFormat(LPCTSTR srcPath, const std::function<FILE *(unsigned int &
 				if (fp) {
 					fwrite(buf, 1, m[1].first - buf, fp);
 					fprintf(fp, "%u", tm);
-					fwrite(m[1].second, 1, m[0].second - m[1].second - (*(m[0].second - 2) == '\r' ? 2 : 1), fp);
+					size_t tailLen = static_cast<size_t>(m[0].second - m[1].second);
+					if (tailLen > 0 && m[1].second[tailLen - 1] == '\n') --tailLen;
+					if (tailLen > 0 && m[1].second[tailLen - 1] == '\r') --tailLen;
+					fwrite(m[1].second, 1, tailLen, fp);
 					// 必ずCRLF
 					fputs("\r\n", fp);
 				}
@@ -140,7 +150,20 @@ bool XmlToLocalFormat(LPCTSTR srcPath, const std::function<FILE *(unsigned int &
 					memmove(buf, buf + consumed, bufLen + 1);
 				}
 				if (bufLen >= sizeof(buf) - 1) {
-					bufLen = 0;
+					// バッファ末尾に未完了の <chat タグがあれば先頭へ残す
+					const char *pKeep = nullptr;
+					for (const char *p = buf + bufLen; p > buf; ) {
+						if (*--p == '<' && (static_cast<size_t>(buf + bufLen - p) < 5 || !strncmp(p, "<chat", 5))) {
+							pKeep = p;
+							break;
+						}
+					}
+					if (pKeep && pKeep > buf) {
+						bufLen = static_cast<size_t>(buf + bufLen - pKeep);
+						memmove(buf, pKeep, bufLen + 1);
+					} else {
+						bufLen = 0;
+					}
 				}
 				if (!fgets(buf + bufLen, static_cast<int>(sizeof(buf) - bufLen), fpSrc.get())) {
 					break;
