@@ -1075,9 +1075,9 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 							break;
 						} else if (c.line == it->line) {
 							// cが表示開始する時点で*itの右端がウィンドウ内にあれば重ならない
-							if (DWORD_DIFF(c.pts, it->pts) * (width + it->currentDrawWidth) / displayDuration_ - it->currentDrawWidth > 0) {
+							if (static_cast<long long>(DWORD_DIFF(c.pts, it->pts)) * (width + it->currentDrawWidth) / displayDuration_ - it->currentDrawWidth > 0) {
 								// *itが表示期限を迎える時点でcの左端がウィンドウ内にあれば追いつかない
-								if (width - DWORD_DIFF(it->pts + displayDuration_, c.pts) * (width + c.currentDrawWidth) / displayDuration_ > 0) {
+								if (width - static_cast<long long>(DWORD_DIFF(it->pts + displayDuration_, c.pts)) * (width + c.currentDrawWidth) / displayDuration_ > 0) {
 									break;
 								}
 							}
@@ -1284,7 +1284,7 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 			}
 			int px, py = (int)((0.5 + actLine) * height / actLineCount - (selFont.GetHeight(96) + shadowOffset) / 2);
 			if (it->position == CHAT_POS_DEFAULT) {
-				px = width - (int)(rts_ - it->pts) * (width + it->currentDrawWidth) / displayDuration_;
+				px = width - static_cast<int>(static_cast<long long>(static_cast<int>(rts_ - it->pts)) * (width + it->currentDrawWidth) / displayDuration_);
 			} else {
 				px = (width - it->currentDrawWidth) * it->alignFactor / 2;
 			}
