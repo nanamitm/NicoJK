@@ -600,7 +600,7 @@ int main(int argc, char **argv)
 			}
 
 			for (auto it = perTunerMap.begin(); it != perTunerMap.end();) {
-				if (!processMap.count(it->first)) {
+				if (!processMap.count(it->first) || it->second->bStop) {
 					if (!it->second->bStop) {
 						fprintf(stderr, "Info: Stopping the thread for tuner process %d.\n", it->first);
 						lock_recursive_mutex lock(workerLock);
