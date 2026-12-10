@@ -607,7 +607,7 @@ void CNicoJK::CheckRecordingThread(DWORD processID)
 			if (WriteFile(pipe, cmdViewAppGetStatus, sizeof(cmdViewAppGetStatus), &n, nullptr) && n == sizeof(cmdViewAppGetStatus)) {
 				DWORD res[3];
 				n = 0;
-				for (DWORD m; n < sizeof(res) && ReadFile(pipe, reinterpret_cast<BYTE*>(res) + n, sizeof(res) - n, &m, nullptr); n += m);
+				for (DWORD m; n < sizeof(res) && ReadFile(pipe, reinterpret_cast<BYTE*>(res) + n, sizeof(res) - n, &m, nullptr) && m != 0; n += m);
 				if (n == sizeof(res) && res[0] == CMD_SUCCESS) {
 					bRecording_ = res[2] == VIEW_APP_ST_REC;
 				}
