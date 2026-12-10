@@ -152,11 +152,15 @@ bool CJKStream::CreateJKProcess(int &processID, int &asyncReadPipe, int &writePi
 					if (upfd[0] != STDIN_FILENO) {
 						failed = dup2(upfd[0], STDIN_FILENO) == -1;
 						close(upfd[0]);
+					} else {
+						failed = fcntl(upfd[0], F_SETFD, 0) == -1;
 					}
 					close(dnfd[0]);
 					if (dnfd[1] != STDOUT_FILENO) {
 						failed = dup2(dnfd[1], STDOUT_FILENO) == -1 || failed;
 						close(dnfd[1]);
+					} else {
+						failed = fcntl(dnfd[1], F_SETFD, 0) == -1 || failed;
 					}
 					if (!failed) {
 						// シグナルマスクを初期化
@@ -171,7 +175,7 @@ bool CJKStream::CreateJKProcess(int &processID, int &asyncReadPipe, int &writePi
 							       nullptr);
 						}
 					}
-					exit(EXIT_FAILURE);
+					_exit(EXIT_FAILURE);
 				}
 				if (processID != -1) {
 					asyncReadPipe = dnfd[0];
