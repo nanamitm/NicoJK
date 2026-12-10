@@ -33,8 +33,15 @@ void CJKStream::Close()
 {
 	if (workerThread_.joinable()) {
 		BeginClose();
+		// ワーカーが終了コマンドを送れずに終わったときは子プロセスが自発的に終了するのを待つだけなので、
+		// UIスレッドを長く止めないよう待機を短くする
+		bool bQuitUndeliverable;
+		{
+			lock_recursive_mutex lock(workerLock_);
+			bQuitUndeliverable = bWorkerDestroyed_ && !bQuitDelivered_;
+		}
 #ifdef _WIN32
-		if (WaitForSingleObject(hProcess_, 10000) == WAIT_TIMEOUT) {
+		if (WaitForSingleObject(hProcess_, bQuitUndeliverable ? 500 : 10000) == WAIT_TIMEOUT) {
 			TerminateProcess(hProcess_, 1);
 		}
 		HANDLE hWorkerThread = workerThread_.native_handle();
@@ -48,7 +55,7 @@ void CJKStream::Close()
 		CloseHandle(hProcess_);
 #else
 		for (int i = 0; waitpid(processID_, nullptr, WNOHANG) == 0; i++) {
-			if (i > 1000) {
+			if (i > (bQuitUndeliverable ? 50 : 1000)) {
 				kill(processID_, 9);
 				waitpid(processID_, nullptr, 0);
 				break;
@@ -63,7 +70,15 @@ void CJKStream::Close()
 bool CJKStream::CreateWorker()
 {
 	if (workerThread_.joinable()) {
-		return true;
+		bool bDestroyed;
+		{
+			lock_recursive_mutex lock(workerLock_);
+			bDestroyed = bWorkerDestroyed_;
+		}
+		if (!bDestroyed) {
+			return true;
+		}
+		Close();
 	}
 	bContinueWorker_ = true;
 	workerEvent_.Reset();
@@ -214,9 +229,10 @@ void CJKStream::WorkerThread()
 		workerEvent_.Set();
 		return;
 	}
-	bWorkerDestroyed_ = false;
 #endif
 
+	bWorkerDestroyed_ = false;
+	bQuitDelivered_ = false;
 	bContinueWorker_ = false;
 	bStopWorker_ = false;
 	bOpened_ = false;
@@ -293,7 +309,11 @@ void CJKStream::WorkerThread()
 			     written != pending.size())) {
 				break;
 			}
-			if (stop) break;
+			if (stop) {
+				lock_recursive_mutex lock(workerLock_);
+				bQuitDelivered_ = true;
+				break;
+			}
 		}
 	}
 
@@ -304,6 +324,16 @@ void CJKStream::WorkerThread()
 	CloseHandle(hWritePipe);
 	CloseHandle(hReadPipe);
 	CloseHandle(olEvents[1]);
+	bool bNotify = false;
+	{
+		// ProcessRecv()がスレッドの終了を待たずに検知できるよう、通知前にフラグを立てる
+		lock_recursive_mutex lock(workerLock_);
+		bWorkerDestroyed_ = true;
+		bNotify = bOpened_ && !bStopWorker_;
+	}
+	if (bNotify) {
+		PostMessage(hwndRecv_, recvMsg_, 0, 0);
+	}
 #else
 	char buf[8192];
 	for (;;) {
@@ -348,13 +378,20 @@ void CJKStream::WorkerThread()
 			if (!pending.empty() && write(writePipe, pending.data(), pending.size()) != static_cast<ssize_t>(pending.size())) {
 				break;
 			}
-			if (stop) break;
+			if (stop) {
+				lock_recursive_mutex lock(workerLock_);
+				bQuitDelivered_ = true;
+				break;
+			}
 		}
 	}
 	close(writePipe);
 	close(readPipe);
 	lock_recursive_mutex lock(workerLock_);
 	bWorkerDestroyed_ = true;
+	if (bOpened_ && !bStopWorker_) {
+		recvEvent_->Set();
+	}
 #endif
 }
 
@@ -417,40 +454,43 @@ bool CJKStream::Send(CAutoResetEvent *recvEvent, char command, const char *buf)
 int CJKStream::ProcessRecv(std::vector<char> &recvBuf)
 {
 	if (workerThread_.joinable() && bOpened_) {
-		lock_recursive_mutex lock(workerLock_);
-		std::vector<char>::iterator it = recvBuf_.begin();
-		for (;;) {
-			// LF単位で受信
-			std::vector<char>::iterator itEnd = std::find(it, recvBuf_.end(), '\n');
-			if (itEnd == recvBuf_.end()) {
-				break;
-			}
-			++itEnd;
-			char c = *it;
-			if (c == '.' || c == '!' || c == '?') {
-				// プロセス側がストリームを閉じた
-				recvBuf_.erase(recvBuf_.begin(), itEnd);
-				bOpened_ = false;
-				return bShutdown_ || c != '.' ? -1 : -2;
-			}
-			if (c == '-') {
-				// 受信
-				for (++it; it != itEnd; ++it) {
-					// CRは無視
-					if (*it != '\r') {
-						recvBuf.push_back(*it);
+		bool bWorkerDead = false;
+		{
+			lock_recursive_mutex lock(workerLock_);
+			std::vector<char>::iterator it = recvBuf_.begin();
+			for (;;) {
+				// LF単位で受信
+				std::vector<char>::iterator itEnd = std::find(it, recvBuf_.end(), '\n');
+				if (itEnd == recvBuf_.end()) {
+					break;
+				}
+				++itEnd;
+				char c = *it;
+				if (c == '.' || c == '!' || c == '?') {
+					// プロセス側がストリームを閉じた
+					recvBuf_.erase(recvBuf_.begin(), itEnd);
+					bOpened_ = false;
+					return bShutdown_ || c != '.' ? -1 : -2;
+				}
+				if (c == '-') {
+					// 受信
+					for (++it; it != itEnd; ++it) {
+						// CRは無視
+						if (*it != '\r') {
+							recvBuf.push_back(*it);
+						}
 					}
 				}
+				it = itEnd;
 			}
-			it = itEnd;
+			recvBuf_.erase(recvBuf_.begin(), it);
+			if (bWorkerDestroyed_) {
+				bOpened_ = false;
+				bWorkerDead = true;
+			}
 		}
-		recvBuf_.erase(recvBuf_.begin(), it);
-#ifdef _WIN32
-		if (WaitForSingleObject(workerThread_.native_handle(), 0) != WAIT_TIMEOUT) {
-#else
-		if (bWorkerDestroyed_) {
-#endif
-			bOpened_ = false;
+		if (bWorkerDead) {
+			Close();
 			return -1;
 		}
 	}
