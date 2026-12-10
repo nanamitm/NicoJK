@@ -3747,9 +3747,14 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				            env->CreateCoreWebView2Controller(hwndCap,
 				                Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
 				                    [this, hwndCap](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
-				                        if (FAILED(hr) || !ctrl || !IsWindow(hwndCap)) return S_OK;
+				                        if (FAILED(hr) || !ctrl) return S_OK;
+				                        if (!IsWindow(hwndCap)) { ctrl->Close(); return S_OK; }
 				                        pLogWV2Controller_ = ctrl;
-				                        ctrl->get_CoreWebView2(&pLogWV2_);
+				                        if (FAILED(ctrl->get_CoreWebView2(&pLogWV2_)) || !pLogWV2_) {
+				                            pLogWV2Controller_->Close();
+				                            pLogWV2Controller_.Reset();
+				                            return S_OK;
+				                        }
 				                        Microsoft::WRL::ComPtr<ICoreWebView2Settings> st;
 				                        if (SUCCEEDED(pLogWV2_->get_Settings(&st)) && st) {
 				                            st->put_AreDefaultContextMenusEnabled(FALSE);
@@ -3848,7 +3853,7 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				                        pLogWV2_->add_NavigationCompleted(
 				                            Callback<ICoreWebView2NavigationCompletedEventHandler>(
 				                                [this, hwndCap](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
-				                                    if (logWV2Ready_) return S_OK;
+				                                    if (logWV2Ready_ || !IsWindow(hwndCap) || !pLogWV2Controller_ || !pLogWV2_) return S_OK;
 				                                    logWV2Ready_ = true;
 				                                    ApplyLogWV2Theme();
 				                                    if (bDisplayLogList_) {
@@ -3874,7 +3879,7 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				                                    RECT rc; GetClientRect(hwndCap, &rc);
 				                                    PostMessage(hwndCap, WM_SIZE, 0, MAKELPARAM(rc.right, rc.bottom));
 				                                    return S_OK;
-				                                }).Get(), nullptr);
+				                                }).Get(), &logWV2NavToken_);
 				                        ctrl->put_IsVisible(FALSE);
 				                        pLogWV2_->NavigateToString(kLogHtml);
 				                        return S_OK;
@@ -3989,7 +3994,10 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 			m_pApp->SetPluginCommandState(COMMAND_HIDE_FORCE, TVTest::PLUGIN_COMMAND_STATE_DISABLED);
 			m_pApp->SetPluginCommandState(COMMAND_HIDE_COMMENT, TVTest::PLUGIN_COMMAND_STATE_DISABLED);
 			// WebView2 ログ表示を解放
-			if (pLogWV2_) { pLogWV2_->remove_WebMessageReceived(logWV2MsgToken_); }
+			if (pLogWV2_) {
+				pLogWV2_->remove_WebMessageReceived(logWV2MsgToken_);
+				pLogWV2_->remove_NavigationCompleted(logWV2NavToken_);
+			}
 			if (pLogWV2Controller_) { pLogWV2Controller_->Close(); }
 			pLogWV2_.Reset(); pLogWV2Controller_.Reset(); logWV2Ready_ = false;
 			hForce_ = nullptr;
