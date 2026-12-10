@@ -43,7 +43,10 @@ jobs:
           call "%VSDIR%\VC\Auxiliary\Build\vcvarsall.bat" %ARCH% || exit /b 1
           mkdir test-out && cd test-out || exit /b 1
           cl /nologo /EHsc /W4 /utf-8 /DUNICODE /D_UNICODE ..\tests\importlog_test.cpp ..\ImportLogUtil.cpp /Fe:importlog_test.exe || exit /b 1
-          .\importlog_test.exe
+          mkdir zlib && cl /nologo /c /W1 /Fo:zlib\ ..\zlib1\*.c || exit /b 1
+          cl /nologo /EHsc /W4 /utf-8 /DUNICODE /D_UNICODE ..\tests\reader_test.cpp ..\LogReader.cpp ..\TextFileReader.cpp zlib\*.obj /Fe:reader_test.exe || exit /b 1
+          .\importlog_test.exe || exit /b 1
+          .\reader_test.exe
 
   linux:
     # jkimlog / jkrdlog / jktask と、それらが共有する JKStream 等のUnix向けコード
