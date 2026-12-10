@@ -101,30 +101,30 @@ bool CJKStream::CreateJKProcess(HANDLE &hProcess, HANDLE &hAsyncReadPipe, HANDLE
 						jkcnslPath[--i] = TEXT('\0');
 					}
 					_tcscat_s(jkcnslPath, TEXT("jkcnsl.exe"));
-				}
-				// 不正終了時に自力で落ちてもらうためにプロセスIDを渡す
-				TCHAR args[32];
-				_stprintf_s(args, TEXT(" -p %u"), GetCurrentProcessId());
-				STARTUPINFO si = {};
-				si.cb = sizeof(si);
-				si.dwFlags = STARTF_USESTDHANDLES;
-				si.hStdInput = hStdInput;
-				si.hStdOutput = hStdOutput;
-				// 標準エラー出力は捨てる
-				si.hStdError = CreateFile(TEXT("nul"), GENERIC_WRITE, 0, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-				PROCESS_INFORMATION pi;
-				if (CreateProcess(jkcnslPath, args, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+					// 不正終了時に自力で落ちてもらうためにプロセスIDを渡す
+					TCHAR args[32];
+					_stprintf_s(args, TEXT(" -p %u"), GetCurrentProcessId());
+					STARTUPINFO si = {};
+					si.cb = sizeof(si);
+					si.dwFlags = STARTF_USESTDHANDLES;
+					si.hStdInput = hStdInput;
+					si.hStdOutput = hStdOutput;
+					// 標準エラー出力は捨てる
+					si.hStdError = CreateFile(TEXT("nul"), GENERIC_WRITE, 0, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+					PROCESS_INFORMATION pi;
+					if (CreateProcess(jkcnslPath, args, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+						if (si.hStdError != INVALID_HANDLE_VALUE) {
+							CloseHandle(si.hStdError);
+						}
+						CloseHandle(hStdOutput);
+						CloseHandle(hStdInput);
+						CloseHandle(pi.hThread);
+						hProcess = pi.hProcess;
+						return true;
+					}
 					if (si.hStdError != INVALID_HANDLE_VALUE) {
 						CloseHandle(si.hStdError);
 					}
-					CloseHandle(hStdOutput);
-					CloseHandle(hStdInput);
-					CloseHandle(pi.hThread);
-					hProcess = pi.hProcess;
-					return true;
-				}
-				if (si.hStdError != INVALID_HANDLE_VALUE) {
-					CloseHandle(si.hStdError);
 				}
 				CloseHandle(hAsyncReadPipe);
 			}
@@ -299,6 +299,7 @@ void CJKStream::WorkerThread()
 
 	if (ol.hEvent) {
 		CancelIo(hReadPipe);
+		WaitForSingleObject(ol.hEvent, INFINITE);
 	}
 	CloseHandle(hWritePipe);
 	CloseHandle(hReadPipe);
