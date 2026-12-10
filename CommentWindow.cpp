@@ -288,6 +288,7 @@ bool CCommentWindow::Initialize(HINSTANCE hinst, bool *pbEnableOsdCompositor, bo
 		// TVTest本体もGdiplusを使っているので遅延ロードはしない
 		Gdiplus::GdiplusStartupInput si;
 		if (Gdiplus::GdiplusStartup(&gdiplusToken_, &si, nullptr) != Gdiplus::Ok) {
+			UnregisterClass(TEXT("ru.jk.comment"), hinst);
 			return false;
 		}
 		hinst_ = hinst;
