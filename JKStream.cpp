@@ -33,8 +33,15 @@ void CJKStream::Close()
 {
 	if (workerThread_.joinable()) {
 		BeginClose();
+		// ワーカーが終了コマンドを送れずに終わったときは子プロセスが自発的に終了するのを待つだけなので、
+		// UIスレッドを長く止めないよう待機を短くする
+		bool bQuitUndeliverable;
+		{
+			lock_recursive_mutex lock(workerLock_);
+			bQuitUndeliverable = bWorkerDestroyed_ && !bQuitDelivered_;
+		}
 #ifdef _WIN32
-		if (WaitForSingleObject(hProcess_, 10000) == WAIT_TIMEOUT) {
+		if (WaitForSingleObject(hProcess_, bQuitUndeliverable ? 500 : 10000) == WAIT_TIMEOUT) {
 			TerminateProcess(hProcess_, 1);
 		}
 		HANDLE hWorkerThread = workerThread_.native_handle();
@@ -48,7 +55,7 @@ void CJKStream::Close()
 		CloseHandle(hProcess_);
 #else
 		for (int i = 0; waitpid(processID_, nullptr, WNOHANG) == 0; i++) {
-			if (i > 1000) {
+			if (i > (bQuitUndeliverable ? 50 : 1000)) {
 				kill(processID_, 9);
 				waitpid(processID_, nullptr, 0);
 				break;
@@ -225,6 +232,7 @@ void CJKStream::WorkerThread()
 #endif
 
 	bWorkerDestroyed_ = false;
+	bQuitDelivered_ = false;
 	bContinueWorker_ = false;
 	bStopWorker_ = false;
 	bOpened_ = false;
@@ -301,7 +309,11 @@ void CJKStream::WorkerThread()
 			     written != pending.size())) {
 				break;
 			}
-			if (stop) break;
+			if (stop) {
+				lock_recursive_mutex lock(workerLock_);
+				bQuitDelivered_ = true;
+				break;
+			}
 		}
 	}
 
@@ -365,7 +377,11 @@ void CJKStream::WorkerThread()
 			if (!pending.empty() && write(writePipe, pending.data(), pending.size()) != static_cast<ssize_t>(pending.size())) {
 				break;
 			}
-			if (stop) break;
+			if (stop) {
+				lock_recursive_mutex lock(workerLock_);
+				bQuitDelivered_ = true;
+				break;
+			}
 		}
 	}
 	close(writePipe);
