@@ -3417,6 +3417,7 @@ void CNicoJK::ChannelWsThreadFunc(HWND hwndForce, std::string wsUri)
 		{
 			ChannelWsConnection connection;
 			if (connection.Connect(url, secure, hChannelWsQuit_)) {
+				static const size_t MAX_WS_JSON_BUF_SIZE = 4 * 1024 * 1024;
 				std::string jsonBuf;
 				WINHTTP_WEB_SOCKET_BUFFER_TYPE type;
 				while (connection.Receive(jsonBuf, type, hChannelWsQuit_)) {
@@ -3428,6 +3429,10 @@ void CNicoJK::ChannelWsThreadFunc(HWND hwndForce, std::string wsUri)
 							delete msg;
 						}
 						jsonBuf.clear();
+					} else if (type != WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE) {
+						jsonBuf.clear();
+					} else if (jsonBuf.size() > MAX_WS_JSON_BUF_SIZE) {
+						break;
 					}
 				}
 				PostMessage(hwndForce, WMS_CHANNEL_WS, 0, 0);
