@@ -75,6 +75,7 @@ private:
 		float x, y;
 		float fontSize;   // ピクセル単位のemサイズ
 		BYTE r, g, b, a;
+		bool bMonochrome; // 影パス用: 単色シルエット描画
 	};
 
 	struct CHAT {
