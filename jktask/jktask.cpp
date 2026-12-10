@@ -187,13 +187,22 @@ void ParseChSet5(const char *s, std::unordered_map<DWORD, std::vector<int>> &r)
 
 void ParseTunerProcessStatusInfoList(std::vector<unsigned char> &data, std::unordered_map<int, std::pair<DWORD, bool>> &r)
 {
-	if (data.size() < 8 || data.size() < ArrayToDWORD(&data[0])) {
+	if (data.size() < 8) {
 		return;
 	}
-	data.resize(ArrayToDWORD(&data[0]));
-	DWORD pos = 8;
-	for (DWORD i = 0; i < ArrayToDWORD(&data[4]); ++i) {
-		if (data.size() < pos + 52 || ArrayToDWORD(&data[pos]) < 52) {
+	DWORD totalSize = ArrayToDWORD(&data[0]);
+	if (totalSize < 8 || data.size() < totalSize) {
+		return;
+	}
+	data.resize(totalSize);
+	size_t pos = 8;
+	DWORD count = ArrayToDWORD(&data[4]);
+	for (DWORD i = 0; i < count; ++i) {
+		if (pos > data.size() || data.size() - pos < 52) {
+			break;
+		}
+		DWORD elemSize = ArrayToDWORD(&data[pos]);
+		if (elemSize < 52 || elemSize > data.size() - pos) {
 			break;
 		}
 		// プロセスIDとネットワークIDとTSIDと録画中フラグの項目だけ取得
@@ -205,7 +214,7 @@ void ParseTunerProcessStatusInfoList(std::vector<unsigned char> &data, std::unor
 		if (nid >= 0 && nid <= 65535 && tsid >= 0 && tsid <= 65535 && !epgCapFlag) {
 			r[processID] = std::make_pair(static_cast<DWORD>(nid << 16 | tsid), recFlag);
 		}
-		pos += ArrayToDWORD(&data[pos]);
+		pos += elemSize;
 	}
 }
 
