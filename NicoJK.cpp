@@ -2352,10 +2352,11 @@ public:
 		STGMEDIUM stg = {};
 		*pdwEffect = DROPEFFECT_NONE;
 		if (SUCCEEDED(pDO->GetData(&fmt, &stg))) {
-			// HDROP の所有権を WM_DROPFILES に移転。DefWindowProc が DragFinish で解放する。
-			SendMessage(hwndForce_, WM_DROPFILES, reinterpret_cast<WPARAM>(stg.hGlobal), 0);
-			stg.hGlobal = nullptr; // 二重解放防止
-			*pdwEffect = DROPEFFECT_COPY;
+			if (stg.tymed == TYMED_HGLOBAL && stg.hGlobal != nullptr) {
+				// 同期送信で処理し、lParam=1 で呼び出し側所有（DragFinish 不要）を明示して ReleaseStgMedium に任せる
+				SendMessage(hwndForce_, WM_DROPFILES, reinterpret_cast<WPARAM>(stg.hGlobal), 1);
+				*pdwEffect = DROPEFFECT_COPY;
+			}
 		}
 		ReleaseStgMedium(&stg);
 		hasFiles_ = false;
@@ -4023,8 +4024,11 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				dropFileTimeout_ = 1;
 				SetTimer(hwnd, TIMER_OPEN_DROPFILE, 0, nullptr);
 			}
+			if (lParam == 0) {
+				DragFinish(reinterpret_cast<HDROP>(wParam));
+			}
 		}
-		break;
+		return 0;
 	case WM_HSCROLL:
 		if (reinterpret_cast<HWND>(lParam) == GetDlgItem(hwnd, IDC_SLIDER_OPACITY) && LOWORD(wParam) == SB_THUMBTRACK) {
 			SetOpacity(hwnd, HIWORD(wParam) * 255 / 10);
