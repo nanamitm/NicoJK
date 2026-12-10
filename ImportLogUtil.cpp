@@ -23,6 +23,13 @@ bool TxtToLocalFormat(LPCTSTR srcPath, const std::function<FILE *(unsigned int &
 		char buf[8192];
 		bool bFound = false;
 		while (fgets(buf, sizeof(buf), fpSrc.get())) {
+			size_t bufLen = strlen(buf);
+			if (bufLen == sizeof(buf) - 1 && buf[bufLen - 1] != '\n') {
+				// バッファに収まらない行は途中で切れたタグを書き出さないよう、行末まで読み飛ばす
+				int c;
+				while ((c = fgetc(fpSrc.get())) != EOF && c != '\n');
+				continue;
+			}
 			if (std::regex_match(buf, m, re)) {
 				// chatタグが1行以上見つかれば成功
 				bFound = true;
