@@ -2139,7 +2139,7 @@ void CNicoJK::ProcessLocalPost(LPCTSTR comm)
 		for (auto it = rplList_.begin(); it != rplList_.end(); ++it) {
 			if (it->key / 10 == nArg && it->section == TEXT("CustomReplace")) {
 				bFound = true;
-				it->SetEnabled(cmd[1] == TEXT('a'));
+				it->SetEnabled(cmd[1] == TEXT('a') || cmd[1] == TEXT('A'));
 				TCHAR key[64];
 				_stprintf_s(key, TEXT("Pattern%d("), it->key);
 				OutputMessageLog((key + it->comment + TEXT(")を") + (it->IsEnabled() ? TEXT('有') : TEXT('無')) + TEXT("効にしました。")).c_str());
