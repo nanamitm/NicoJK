@@ -4741,6 +4741,8 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				if (pFull[i] == TEXT(']')) {
 					_tcsncpy_s(mail, &pFull[1], min(i - 1, static_cast<size_t>(63)));
 					++i;
+				} else {
+					i = 0;
 				}
 			}
 			_tcsncpy_s(comm, _countof(comm), &pFull[i], _TRUNCATE);
