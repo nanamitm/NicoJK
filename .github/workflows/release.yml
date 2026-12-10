@@ -36,14 +36,22 @@ jobs:
       - name: Get version
         id: version
         shell: pwsh
+        # 値はスクリプトに直接埋め込まず、環境変数で渡す
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          if ('${{ github.ref_type }}' -eq 'tag') {
-            $v = '${{ github.ref_name }}'
-          } elseif ('${{ github.event.inputs.version }}') {
-            $v = '${{ github.event.inputs.version }}'
+          if ($env:REF_TYPE -eq 'tag') {
+            $v = $env:REF_NAME
+          } elseif ($env:INPUT_VERSION) {
+            $v = $env:INPUT_VERSION
           } else {
-            $v = 'manual-${{ github.run_number }}'
+            $v = "manual-$($env:RUN_NUMBER)"
           }
+          # ファイル名やアーティファクト名に使うため、使える文字に限る
+          $v = $v -replace '[^0-9A-Za-z._-]', '-'
           Write-Output "VERSION=$v" >> $env:GITHUB_OUTPUT
 
       - name: Add MSBuild to PATH
