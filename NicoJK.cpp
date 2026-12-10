@@ -3793,9 +3793,10 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				                                        if (!text.empty()) {
 				                                            std::wstring full = mail.empty() ? text : (L"[" + mail + L"]" + text);
 				                                            // lParam でテキストを直接渡す (IDC_CB_POST 経由不要)
-				                                            SendMessage(hwndCap, WM_POST_COMMENT, 0, reinterpret_cast<LPARAM>(full.c_str()));
-				                                            if (pLogWV2_ && logWV2Ready_)
-				                                                pLogWV2_->PostWebMessageAsString(L"{\"cmd\":\"clri\"}");
+				                                            if (SendMessage(hwndCap, WM_POST_COMMENT, 0, reinterpret_cast<LPARAM>(full.c_str()))) {
+				                                                if (pLogWV2_ && logWV2Ready_)
+				                                                    pLogWV2_->PostWebMessageAsString(L"{\"cmd\":\"clri\"}");
+				                                            }
 				                                        }
 				                                        return S_OK;
 				                                    }
@@ -4728,8 +4729,6 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 			// ローカルコマンド (@...) の処理
 			if (pFull[0] == TEXT('@')) {
 				ProcessLocalPost(&pFull[1]);
-				if (pLogWV2_ && logWV2Ready_)
-					pLogWV2_->PostWebMessageAsString(L"{\"cmd\":\"clri\"}");
 				return TRUE;
 			}
 			// [mail]comm を解析
@@ -4774,12 +4773,13 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 					OutputDebugString(post);
 					OutputDebugString(TEXT("\n"));
 #endif
+					return TRUE;
 				} else {
 					OutputMessageLog(TEXT("Error:コメントサーバに接続していません。"));
 				}
 			}
 		}
-		return TRUE;
+		return FALSE;
 	case WM_TOGGLE_LOG_LIST_NG:
 		ToggleLogListNG(static_cast<int>(wParam));
 		return TRUE;
