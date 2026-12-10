@@ -284,11 +284,17 @@ void COsdCompositor::OnFilterGraphInitialized(IGraphBuilder *pGraphBuilder)
                 CLSID clsid;
                 if (SUCCEEDED(pFilter->GetClassID(&clsid))) {
                     if (IsEqualCLSID(CLSID_VideoMixingRenderer9, clsid)) {
+                        if (m_pRenderer) {
+                            m_pRenderer->Release();
+                        }
                         m_pRenderer = pFilter;
                         m_RendererType = RT_VMR9;
                         break;
                     }
                     else if (IsEqualCLSID(CLSID_EnhancedVideoRenderer, clsid)) {
+                        if (m_pRenderer) {
+                            m_pRenderer->Release();
+                        }
                         m_pRenderer = pFilter;
                         m_RendererType = RT_EVR;
                         break;
@@ -376,17 +382,20 @@ LRESULT CALLBACK COsdCompositor::WndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LP
                 bm.bmPlanes == 1 &&
                 bm.bmBitsPixel == 32 &&
                 bm.bmWidth > 0 &&
-                bm.bmHeight > 0)
+                bm.bmHeight > 0 &&
+                bm.bmBits != nullptr &&
+                bm.bmWidth <= INT_MAX / 4 / bm.bmHeight)
             {
                 // 32bit(アルファ値つき)ビットマップのみ受け入れる
+                size_t byteSize = static_cast<size_t>(bm.bmWidth) * static_cast<size_t>(bm.bmHeight) * 4;
                 TEXTURE tx;
-                tx.pBits = _aligned_malloc(bm.bmWidth * bm.bmHeight * 4, 16);
+                tx.pBits = _aligned_malloc(byteSize, 16);
                 if (tx.pBits) {
                     // 登録
                     tx.ID = ++pThis->m_TxCount;
                     tx.Left = pTxp->Left;
                     tx.Top = pTxp->Top;
-                    ::memcpy(tx.pBits, bm.bmBits, bm.bmWidth * bm.bmHeight * 4);
+                    ::memcpy(tx.pBits, bm.bmBits, byteSize);
                     tx.Width = bm.bmWidth;
                     tx.Height = bm.bmHeight;
                     pThis->m_TxList[pThis->m_TxListLen++] = tx;
