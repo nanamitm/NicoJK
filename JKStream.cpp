@@ -39,9 +39,8 @@ void CJKStream::Close()
 		}
 		HANDLE hWorkerThread = workerThread_.native_handle();
 		if (WaitForSingleObject(hWorkerThread, 10000) == WAIT_TIMEOUT) {
-			workerThread_.detach();
 			TerminateThread(hWorkerThread, 1);
-			CloseHandle(hWorkerThread);
+			workerThread_.detach();
 		} else {
 			workerThread_.join();
 		}
