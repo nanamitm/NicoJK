@@ -351,6 +351,7 @@ bool CNicoJK::Initialize()
 	wcPanelPopup.hInstance = g_hinstDLL;
 	wcPanelPopup.lpszClassName = TEXT("ru.jk.panelpopup");
 	if (RegisterClassEx(&wcPanelPopup) == 0) {
+		UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
 		cleanupOleOnFail();
 		return false;
 	}
@@ -359,9 +360,11 @@ bool CNicoJK::Initialize()
 	wc.style = CS_VREDRAW | CS_HREDRAW;
 	wc.lpfnWndProc = ForceWindowProc;
 	wc.hInstance = g_hinstDLL;
-	wc.hbrBackground = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
+	wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
 	wc.lpszClassName = TEXT("ru.jk.force");
 	if (RegisterClassEx(&wc) == 0) {
+		UnregisterClass(TEXT("ru.jk.panelpopup"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
 		cleanupOleOnFail();
 		return false;
 	}
@@ -374,6 +377,9 @@ bool CNicoJK::Initialize()
 	wcHelp.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
 	wcHelp.lpszClassName = TEXT("ru.jk.help");
 	if (RegisterClassEx(&wcHelp) == 0) {
+		UnregisterClass(TEXT("ru.jk.force"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panelpopup"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
 		cleanupOleOnFail();
 		return false;
 	}
@@ -386,6 +392,10 @@ bool CNicoJK::Initialize()
 	wcLogin.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
 	wcLogin.lpszClassName = TEXT("ru.jk.login");
 	if (RegisterClassEx(&wcLogin) == 0) {
+		UnregisterClass(TEXT("ru.jk.help"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.force"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panelpopup"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
 		cleanupOleOnFail();
 		return false;
 	}
@@ -411,6 +421,11 @@ bool CNicoJK::Initialize()
 	// フィルタグラフを取得できないバージョンではAPIフックを使う
 	bool bSetHookOsdCompositor = m_pApp->GetVersion() < TVTest::MakeVersion(0, 9, 0);
 	if (!commentWindow_.Initialize(g_hinstDLL, &bEnableOsdCompositor, bSetHookOsdCompositor)) {
+		UnregisterClass(TEXT("ru.jk.login"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.help"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.force"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panelpopup"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
 		cleanupOleOnFail();
 		return false;
 	}
@@ -493,6 +508,11 @@ bool CNicoJK::Finalize()
 		bDragAcceptFiles_ = false;
 	}
 	commentWindow_.Finalize();
+	UnregisterClass(TEXT("ru.jk.login"), g_hinstDLL);
+	UnregisterClass(TEXT("ru.jk.help"), g_hinstDLL);
+	UnregisterClass(TEXT("ru.jk.force"), g_hinstDLL);
+	UnregisterClass(TEXT("ru.jk.panelpopup"), g_hinstDLL);
+	UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
 	if (bOleInitialized_) {
 		OleUninitialize();
 		bOleInitialized_ = false;
