@@ -7,7 +7,10 @@
 #undef main
 
 #include <stdio.h>
+#include <atomic>
+#include <chrono>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -196,6 +199,83 @@ void TestIsRefugeChatTag()
 	Check(!IsRefugeChatTag("<chat thread=\"1\" date=\"1\" my_x_refuge=\"1\">a</chat>"), name, "requires a space before the attribute name");
 }
 
+typedef std::map<int, std::unique_ptr<PER_TUNER_CONTEXT>> PER_TUNER_MAP;
+typedef std::unordered_map<int, std::pair<DWORD, bool>> PROCESS_MAP;
+
+// PerTunerThreadの代わりに、停止を要求されて*pbReleaseが真になったら停止済みにするだけのスレッドを立てる
+void AddDummyTunerThread(std::recursive_mutex &workerLock, PER_TUNER_MAP &perTunerMap, int processID, bool bStop, std::atomic<bool> *pbRelease)
+{
+	PER_TUNER_CONTEXT &ctx = *perTunerMap.emplace(processID, std::unique_ptr<PER_TUNER_CONTEXT>(new PER_TUNER_CONTEXT())).first->second;
+	ctx.bStop = bStop;
+	ctx.bStopped = false;
+	ctx.workerThread = std::thread([&workerLock, &ctx, pbRelease]() {
+		for (;;) {
+			{
+				lock_recursive_mutex lock(workerLock);
+				if (ctx.bStop && *pbRelease) {
+					ctx.bStopped = true;
+					return;
+				}
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	});
+}
+
+// 指定したプロセスIDのスレッドが回収されるまでStopAndReapTunerThreads()を繰り返す
+bool ReapUntilRemoved(std::recursive_mutex &workerLock, PER_TUNER_MAP &perTunerMap, const PROCESS_MAP &processMap, int processID)
+{
+	for (int i = 0; i < 2000; ++i) {
+		StopAndReapTunerThreads(workerLock, perTunerMap, processMap);
+		if (!perTunerMap.count(processID)) {
+			return true;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	return false;
+}
+
+void TestStopAndReapTunerThreads()
+{
+	const char *name = "reap-tuner-threads";
+	std::recursive_mutex workerLock;
+	PER_TUNER_MAP perTunerMap;
+	std::atomic<bool> released(true);
+	std::atomic<bool> held(false);
+	std::atomic<bool> reappearHeld(false);
+	AddDummyTunerThread(workerLock, perTunerMap, 1, false, &released);  // 動作中のプロセス
+	AddDummyTunerThread(workerLock, perTunerMap, 2, false, &held);      // 消えたプロセス(停止に時間がかかる)
+	AddDummyTunerThread(workerLock, perTunerMap, 3, true, &reappearHeld); // 停止要求済みだが、同じPIDが再び現れた
+	PROCESS_MAP processMap;
+	processMap[1] = std::make_pair(0, false);
+	processMap[3] = std::make_pair(0, false);
+
+	StopAndReapTunerThreads(workerLock, perTunerMap, processMap);
+	Check(perTunerMap.count(1) && !perTunerMap[1]->bStop, name, "keeps the thread of a running process");
+	Check(perTunerMap.count(2) && perTunerMap[2]->bStop, name, "requests the thread of a vanished process to stop");
+	Check(perTunerMap.count(2) && perTunerMap.count(3), name, "does not join threads that have not stopped yet");
+
+	held = true;
+	Check(ReapUntilRemoved(workerLock, perTunerMap, processMap, 2), name, "joins and removes the thread once it has stopped");
+	reappearHeld = true;
+	Check(ReapUntilRemoved(workerLock, perTunerMap, processMap, 3), name, "joins a stopping thread even if its process ID reappears");
+	Check(perTunerMap.size() == 1 && perTunerMap.count(1) && !perTunerMap[1]->bStop, name, "leaves only the running process");
+
+	processMap.clear();
+	Check(ReapUntilRemoved(workerLock, perTunerMap, processMap, 1), name, "stops and removes all threads when no process is running");
+
+	// 失敗時に残ったスレッドを片付ける(joinしないまま破棄すると異常終了するため)
+	held = true;
+	reappearHeld = true;
+	for (auto &e : perTunerMap) {
+		{
+			lock_recursive_mutex lock(workerLock);
+			e.second->bStop = true;
+		}
+		e.second->workerThread.join();
+	}
+}
+
 void TestPrivateProfile()
 {
 	const char *name = "private-profile";
@@ -285,6 +365,7 @@ int main()
 	TestParseTunerStatusMalformed();
 	TestParseChSet5();
 	TestIsRefugeChatTag();
+	TestStopAndReapTunerThreads();
 	TestPrivateProfile();
 	TestCreateLockfile();
 	TestWriteToLogfile();
