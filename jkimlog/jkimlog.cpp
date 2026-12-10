@@ -4,6 +4,7 @@
 #else
 #include <sys/stat.h>
 #endif
+#include <errno.h>
 #include <limits.h>
 #include <time.h>
 #include <algorithm>
@@ -96,9 +97,12 @@ int main(int argc, char **argv)
 		; ) {
 		--i;
 		if ((srcPath[i] == TEXT('J') || srcPath[i] == TEXT('j')) &&
-		    (srcPath[i + 1] == TEXT('K') || srcPath[i + 1] == TEXT('k'))) {
-			jkID = _tcstoul(srcPath + i + 2, nullptr, 10);
-			if (jkID != 0) {
+		    (srcPath[i + 1] == TEXT('K') || srcPath[i + 1] == TEXT('k')) &&
+		    srcPath[i + 2] >= TEXT('0') && srcPath[i + 2] <= TEXT('9')) {
+			errno = 0;
+			unsigned long val = _tcstoul(srcPath + i + 2, nullptr, 10);
+			if (errno == 0 && val >= 1 && val <= INT_MAX) {
+				jkID = static_cast<unsigned int>(val);
 				break;
 			}
 		}
@@ -142,9 +146,9 @@ int main(int argc, char **argv)
 
 	TCHAR jkDir[16];
 #ifdef _WIN32
-	_stprintf_s(jkDir, TEXT("\\jk%d"), jkID);
+	_stprintf_s(jkDir, TEXT("\\jk%u"), jkID);
 #else
-	sprintf(jkDir, "/jk%d", jkID);
+	sprintf(jkDir, "/jk%u", jkID);
 #endif
 	ImportLogfile(srcPath, [&, jkID](unsigned int &tm) -> FILE * {
 		if (bFirst) {
@@ -200,9 +204,9 @@ int main(int argc, char **argv)
 #else
 				if (mkdir(path.c_str(), S_IRWXU | S_IRWXG | S_IRWXO) == 0) {
 #endif
-					printf("Created jk%d\n", jkID);
+					printf("Created jk%u\n", jkID);
 				}
-				printf("Creating jk%d/%010u.txt\n", jkID, tm);
+				printf("Creating jk%u/%010u.txt\n", jkID, tm);
 				TCHAR target[16];
 #ifdef _WIN32
 				_stprintf_s(

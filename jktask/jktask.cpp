@@ -187,13 +187,22 @@ void ParseChSet5(const char *s, std::unordered_map<DWORD, std::vector<int>> &r)
 
 void ParseTunerProcessStatusInfoList(std::vector<unsigned char> &data, std::unordered_map<int, std::pair<DWORD, bool>> &r)
 {
-	if (data.size() < 8 || data.size() < ArrayToDWORD(&data[0])) {
+	if (data.size() < 8) {
 		return;
 	}
-	data.resize(ArrayToDWORD(&data[0]));
-	DWORD pos = 8;
-	for (DWORD i = 0; i < ArrayToDWORD(&data[4]); ++i) {
-		if (data.size() < pos + 52 || ArrayToDWORD(&data[pos]) < 52) {
+	DWORD totalSize = ArrayToDWORD(&data[0]);
+	if (totalSize < 8 || data.size() < totalSize) {
+		return;
+	}
+	data.resize(totalSize);
+	size_t pos = 8;
+	DWORD count = ArrayToDWORD(&data[4]);
+	for (DWORD i = 0; i < count; ++i) {
+		if (pos > data.size() || data.size() - pos < 52) {
+			break;
+		}
+		DWORD elemSize = ArrayToDWORD(&data[pos]);
+		if (elemSize < 52 || elemSize > data.size() - pos) {
 			break;
 		}
 		// プロセスIDとネットワークIDとTSIDと録画中フラグの項目だけ取得
@@ -205,7 +214,7 @@ void ParseTunerProcessStatusInfoList(std::vector<unsigned char> &data, std::unor
 		if (nid >= 0 && nid <= 65535 && tsid >= 0 && tsid <= 65535 && !epgCapFlag) {
 			r[processID] = std::make_pair(static_cast<DWORD>(nid << 16 | tsid), recFlag);
 		}
-		pos += ArrayToDWORD(&data[pos]);
+		pos += elemSize;
 	}
 }
 
@@ -414,7 +423,7 @@ void PerTunerThread(std::recursive_mutex &workerLock, int processID, PER_TUNER_C
 					const char *rpl = &*it;
 					if (!strncmp(rpl, "<chat ", 6)) {
 						static const std::regex reChat("^<chat(?= )[^>]*? date=\"\\d+\".*>.*?</chat>");
-						static const std::regex reRefuge("^<[^>]*? nx_jikkyo=\"1\"| x_refuge=\"1\"");
+						static const std::regex reRefuge("^<[^>]*?(?: nx_jikkyo=\"1\"| x_refuge=\"1\")");
 						if (itEnd - it < CHAT_TAG_MAX && std::regex_match(rpl, reChat)) {
 							// nx_jikkyo|x_refuge属性(有志の避難所等による拡張)
 							bool bRefuge = std::regex_search(rpl, reRefuge);
@@ -600,7 +609,7 @@ int main(int argc, char **argv)
 			}
 
 			for (auto it = perTunerMap.begin(); it != perTunerMap.end();) {
-				if (!processMap.count(it->first)) {
+				if (!processMap.count(it->first) || it->second->bStop) {
 					if (!it->second->bStop) {
 						fprintf(stderr, "Info: Stopping the thread for tuner process %d.\n", it->first);
 						lock_recursive_mutex lock(workerLock);

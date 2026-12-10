@@ -239,6 +239,7 @@ private:
 	std::vector<RPL_ELEM> rplList_;
 	char cookie_[2048];
 	bool bDragAcceptFiles_;
+	bool bOleInitialized_;
 
 	// 勢い窓
 	HWND hPanel_;
@@ -254,6 +255,7 @@ private:
 	Microsoft::WRL::ComPtr<ICoreWebView2Controller> pLogWV2Controller_;
 	Microsoft::WRL::ComPtr<ICoreWebView2>           pLogWV2_;
 	EventRegistrationToken                          logWV2MsgToken_ = {};
+	EventRegistrationToken                          logWV2NavToken_ = {};
 	bool                                            logWV2Ready_    = false;
 	// channels WebSocket (channelsWsUri)
 	std::map<int, tstring>    programTitleMap_;

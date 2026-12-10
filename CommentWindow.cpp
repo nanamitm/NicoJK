@@ -90,8 +90,8 @@ extern const int EMOJI_RANGE_TABLE[100];
 class ColorEmojiTextRenderer : public IDWriteTextRenderer
 {
 public:
-	ColorEmojiTextRenderer(IDWriteFactory2 *pFactory, ID2D1RenderTarget *pRT, D2D1_COLOR_F color)
-		: pFactory_(pFactory), pRT_(pRT), color_(color), refCount_(1) {}
+	ColorEmojiTextRenderer(IDWriteFactory2 *pFactory, ID2D1RenderTarget *pRT, D2D1_COLOR_F color, bool bMonochrome = false)
+		: pFactory_(pFactory), pRT_(pRT), color_(color), bMonochrome_(bMonochrome), refCount_(1) {}
 
 	// IUnknown (スタック割り当てなので delete しない)
 	ULONG STDMETHODCALLTYPE AddRef() override { return ++refCount_; }
@@ -120,9 +120,10 @@ public:
 		DWRITE_GLYPH_RUN_DESCRIPTION const *desc, IUnknown*) override
 	{
 		IDWriteColorGlyphRunEnumerator *pEnum = nullptr;
-		HRESULT hr = pFactory_->TranslateColorGlyphRun(originX, originY, run, desc, mode, nullptr, 0, &pEnum);
+		HRESULT hr = bMonochrome_ ? DWRITE_E_NOCOLOR :
+		    pFactory_->TranslateColorGlyphRun(originX, originY, run, desc, mode, nullptr, 0, &pEnum);
 		if (hr == DWRITE_E_NOCOLOR || FAILED(hr)) {
-			// カラーグリフなし → 単色で描画
+			// カラーグリフなし、または影パス → 単色で描画
 			ID2D1SolidColorBrush *pBrush = nullptr;
 			if (SUCCEEDED(pRT_->CreateSolidColorBrush(color_, &pBrush))) {
 				pRT_->DrawGlyphRun(D2D1::Point2F(originX, originY), run, pBrush, mode);
@@ -133,7 +134,9 @@ public:
 			BOOL hasRun = FALSE;
 			while (SUCCEEDED(pEnum->MoveNext(&hasRun)) && hasRun) {
 				const DWRITE_COLOR_GLYPH_RUN *pColorRun = nullptr;
-				pEnum->GetCurrentRun(&pColorRun);
+				if (FAILED(pEnum->GetCurrentRun(&pColorRun)) || !pColorRun) {
+					continue;
+				}
 				D2D1_COLOR_F col = (pColorRun->paletteIndex == 0xFFFF) ? color_ :
 					D2D1::ColorF(pColorRun->runColor.r, pColorRun->runColor.g,
 					             pColorRun->runColor.b, pColorRun->runColor.a);
@@ -158,6 +161,7 @@ private:
 	IDWriteFactory2 *pFactory_;
 	ID2D1RenderTarget *pRT_;
 	D2D1_COLOR_F color_;
+	bool bMonochrome_;
 	ULONG refCount_;
 };
 
@@ -284,6 +288,7 @@ bool CCommentWindow::Initialize(HINSTANCE hinst, bool *pbEnableOsdCompositor, bo
 		// TVTest本体もGdiplusを使っているので遅延ロードはしない
 		Gdiplus::GdiplusStartupInput si;
 		if (Gdiplus::GdiplusStartup(&gdiplusToken_, &si, nullptr) != Gdiplus::Ok) {
+			UnregisterClass(TEXT("ru.jk.comment"), hinst);
 			return false;
 		}
 		hinst_ = hinst;
@@ -353,6 +358,7 @@ CCommentWindow::CCommentWindow()
 	, rts_(0)
 	, chatCount_(0)
 	, currentWindowWidth_(-1)
+	, currentWindowHeight_(-1)
 	, autoHideCount_(0)
 	, parentSizedCount_(0)
 	, bUseOsd_(false)
@@ -480,6 +486,7 @@ void CCommentWindow::SetCommentSize(int size, int sizeMin, int sizeMax, int line
 
 void CCommentWindow::SetDrawLineCount(int lineDrawCount)
 {
+	WaitForIdleDrawingThread();
 	lineDrawCount_ = lineDrawCount - 0.5;
 }
 
@@ -846,7 +853,7 @@ void CCommentWindow::FlushColorEmoji(int width, int height)
 
 		D2D1_COLOR_F col = D2D1::ColorF(call.r / 255.f, call.g / 255.f,
 		                                 call.b / 255.f, call.a / 255.f);
-		ColorEmojiTextRenderer renderer(pDWriteFactory_, pD2DTarget_, col);
+		ColorEmojiTextRenderer renderer(pDWriteFactory_, pD2DTarget_, col, call.bMonochrome);
 		pLayout->Draw(nullptr, &renderer, call.x, call.y);
 		pLayout->Release();
 	}
@@ -1070,9 +1077,9 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 							break;
 						} else if (c.line == it->line) {
 							// cが表示開始する時点で*itの右端がウィンドウ内にあれば重ならない
-							if (DWORD_DIFF(c.pts, it->pts) * (width + it->currentDrawWidth) / displayDuration_ - it->currentDrawWidth > 0) {
+							if (static_cast<long long>(DWORD_DIFF(c.pts, it->pts)) * (width + it->currentDrawWidth) / displayDuration_ - it->currentDrawWidth > 0) {
 								// *itが表示期限を迎える時点でcの左端がウィンドウ内にあれば追いつかない
-								if (width - DWORD_DIFF(it->pts + displayDuration_, c.pts) * (width + c.currentDrawWidth) / displayDuration_ > 0) {
+								if (width - static_cast<long long>(DWORD_DIFF(it->pts + displayDuration_, c.pts)) * (width + c.currentDrawWidth) / displayDuration_ > 0) {
 									break;
 								}
 							}
@@ -1111,9 +1118,10 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 		// End CBlockLock
 		}
 
-		if (currentWindowWidth_ != width) {
+		if (currentWindowWidth_ != width || currentWindowHeight_ != height) {
 			// ウィンドウサイズが変わったのでテクスチャの破棄とコメントの描画サイズの再計測をする
 			currentWindowWidth_ = -1;
+			currentWindowHeight_ = -1;
 			textureList_.clear();
 		}
 		SetRect(prcUnused, 0, 0, width, height);
@@ -1233,10 +1241,10 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 						              [fontStyle, selFontEm, &grPath, &selFont, &selFontFamily, &selFontFamilyEmoji,
 						               bCollectEmojiForD2D, &selFontEmoji, &t, foreColor, shadowOffset](
 						                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-						                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+						                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 						                      float oo = shadowOffset / 2 + 1;
 						                      t.emojiCalls.push_back({tstring(text, static_cast<size_t>(len)), origin.X - oo, origin.Y - oo,
-						                                               selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA()});
+						                                               selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA(), false});
 						                  } else {
 						                      grPath.AddString(text, len, &font == &selFont ? &selFontFamily : &selFontFamilyEmoji, fontStyle, selFontEm, origin, nullptr);
 						                  }
@@ -1253,22 +1261,22 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 						Gdiplus::SolidBrush brShadow(shadowColor);
 						// Win7においてU+2588の上端1ピクセルはみ出す現象がみられたため+1
 						MeasureString(g, t.text, selFont, selFontEmoji, selFontEm, pt + Gdiplus::PointF(shadowOffset, shadowOffset + 1), nullptr,
-						              [this, &brShadow, bCollectEmojiForD2D, &selFontEmoji, selFontEm, &t, shadowColor](
+						              [this, &brShadow, bCollectEmojiForD2D, &selFont, &selFontEmoji, selFontEm, &t, shadowColor](
 						                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-						                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+						                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 						                      t.emojiCalls.push_back({tstring(text, static_cast<size_t>(len)), origin.X, origin.Y,
-						                                               selFontEm, shadowColor.GetR(), shadowColor.GetG(), shadowColor.GetB(), 255});
+						                                               selFontEm, shadowColor.GetR(), shadowColor.GetG(), shadowColor.GetB(), 255, true});
 						                  } else {
 						                      pgTexture_->DrawString(text, len, &font, origin, &brShadow);
 						                  }
 						              });
 						pgTexture_->SetCompositingMode(bAntiAlias_ ? Gdiplus::CompositingModeSourceOver : Gdiplus::CompositingModeSourceCopy);
 						MeasureString(g, t.text, selFont, selFontEmoji, selFontEm, pt + Gdiplus::PointF(0, 1), nullptr,
-						              [this, &br, bCollectEmojiForD2D, &selFontEmoji, selFontEm, &t, foreColor](
+						              [this, &br, bCollectEmojiForD2D, &selFont, &selFontEmoji, selFontEm, &t, foreColor](
 						                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-						                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+						                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 						                      t.emojiCalls.push_back({tstring(text, static_cast<size_t>(len)), origin.X, origin.Y,
-						                                               selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA()});
+						                                               selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA(), false});
 						                  } else {
 						                      pgTexture_->DrawString(text, len, &font, origin, &br);
 						                  }
@@ -1279,7 +1287,7 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 			}
 			int px, py = (int)((0.5 + actLine) * height / actLineCount - (selFont.GetHeight(96) + shadowOffset) / 2);
 			if (it->position == CHAT_POS_DEFAULT) {
-				px = width - (int)(rts_ - it->pts) * (width + it->currentDrawWidth) / displayDuration_;
+				px = width - static_cast<int>(static_cast<long long>(static_cast<int>(rts_ - it->pts)) * (width + it->currentDrawWidth) / displayDuration_);
 			} else {
 				px = (width - it->currentDrawWidth) * it->alignFactor / 2;
 			}
@@ -1293,7 +1301,7 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 				// テクスチャ内の絵文字位置をスクリーン座標に変換して登録
 				if (bCollectEmojiForD2D) {
 					for (const auto &e : jt->emojiCalls) {
-						emojiDrawCalls_.push_back({e.text, e.x + px - jt->rc.left, e.y + py - jt->rc.top, e.fontSize, e.r, e.g, e.b, e.a});
+						emojiDrawCalls_.push_back({e.text, e.x + px - jt->rc.left, e.y + py - jt->rc.top, e.fontSize, e.r, e.g, e.b, e.a, e.bMonochrome});
 					}
 				}
 			} else {
@@ -1310,10 +1318,10 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 					              [fontStyle, selFontEm, &grPath, &selFont, &selFontFamily, &selFontFamilyEmoji,
 					               bCollectEmojiForD2D, &selFontEmoji, this, foreColor, shadowOffset](
 					                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-					                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+					                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 					                      float oo = shadowOffset / 2 + 1;
 					                      emojiDrawCalls_.push_back({tstring(text, static_cast<size_t>(len)), origin.X - oo, origin.Y - oo,
-					                                                   selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA()});
+					                                                   selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA(), false});
 					                  } else {
 					                      grPath.AddString(text, len, &font == &selFont ? &selFontFamily : &selFontFamilyEmoji, fontStyle, selFontEm, origin, nullptr);
 					                  }
@@ -1328,21 +1336,21 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 					g.SetCompositingMode(bAntiAlias_ ? Gdiplus::CompositingModeSourceOver : Gdiplus::CompositingModeSourceCopy);
 					Gdiplus::SolidBrush brShadow(shadowColor);
 					MeasureString(g, it->text, selFont, selFontEmoji, selFontEm, pt + Gdiplus::PointF(shadowOffset, shadowOffset + 1), nullptr,
-					              [&g, &brShadow, bCollectEmojiForD2D, &selFontEmoji, selFontEm, this, shadowColor](
+					              [&g, &brShadow, bCollectEmojiForD2D, &selFont, &selFontEmoji, selFontEm, this, shadowColor](
 					                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-					                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+					                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 					                      emojiDrawCalls_.push_back({tstring(text, static_cast<size_t>(len)), origin.X, origin.Y,
-					                                                   selFontEm, shadowColor.GetR(), shadowColor.GetG(), shadowColor.GetB(), 255});
+					                                                   selFontEm, shadowColor.GetR(), shadowColor.GetG(), shadowColor.GetB(), 255, true});
 					                  } else {
 					                      g.DrawString(text, len, &font, origin, &brShadow);
 					                  }
 					              });
 					MeasureString(g, it->text, selFont, selFontEmoji, selFontEm, pt + Gdiplus::PointF(0, 1), nullptr,
-					              [&g, &br, bCollectEmojiForD2D, &selFontEmoji, selFontEm, this, foreColor](
+					              [&g, &br, bCollectEmojiForD2D, &selFont, &selFontEmoji, selFontEm, this, foreColor](
 					                  LPCTSTR text, int len, const Gdiplus::Font &font, const Gdiplus::PointF &origin) {
-					                  if (bCollectEmojiForD2D && &font == &selFontEmoji) {
+					                  if (bCollectEmojiForD2D && &selFont != &selFontEmoji && &font == &selFontEmoji) {
 					                      emojiDrawCalls_.push_back({tstring(text, static_cast<size_t>(len)), origin.X, origin.Y,
-					                                                   selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA()});
+					                                                   selFontEm, foreColor.GetR(), foreColor.GetG(), foreColor.GetB(), foreColor.GetA(), false});
 					                  } else {
 					                      g.DrawString(text, len, &font, origin, &br);
 					                  }
@@ -1373,6 +1381,7 @@ void CCommentWindow::DrawChat(Gdiplus::Graphics &g, int width, int height, RECT 
 			it->bDrew = true;
 		}
 		currentWindowWidth_ = width;
+		currentWindowHeight_ = height;
 
 		// 使われなかったテクスチャを消す
 		for (std::list<TEXTURE>::iterator it = textureList_.begin(); it != textureList_.end(); ) {

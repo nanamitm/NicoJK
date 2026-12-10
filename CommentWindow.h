@@ -75,6 +75,7 @@ private:
 		float x, y;
 		float fontSize;   // ピクセル単位のemサイズ
 		BYTE r, g, b, a;
+		bool bMonochrome; // 影パス用: 単色シルエット描画
 	};
 
 	struct CHAT {
@@ -174,6 +175,7 @@ private:
 	DWORD rts_;
 	DWORD chatCount_;
 	int currentWindowWidth_;
+	int currentWindowHeight_;
 	std::list<CHAT> chatList_;
 	std::list<CHAT> chatPoolList_;
 	// chatList_(リスト構造のみ),chatPoolList_を保護

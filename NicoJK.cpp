@@ -254,6 +254,7 @@ bool CNicoJK::RPL_ELEM::SetPattern(LPCTSTR patt)
 
 CNicoJK::CNicoJK()
 	: bDragAcceptFiles_(false)
+	, bOleInitialized_(false)
 	, hPanel_(nullptr)
 	, hPanelPopup_(nullptr)
 	, hForce_(nullptr)
@@ -325,7 +326,13 @@ bool CNicoJK::GetPluginInfo(TVTest::PluginInfo *pInfo)
 
 bool CNicoJK::Initialize()
 {
-	OleInitialize(nullptr);
+	bOleInitialized_ = SUCCEEDED(OleInitialize(nullptr));
+	auto cleanupOleOnFail = [this]() {
+		if (bOleInitialized_) {
+			OleUninitialize();
+			bOleInitialized_ = false;
+		}
+	};
 	// ウィンドウクラスを登録
 	WNDCLASSEX wcPanel = {};
 	wcPanel.cbSize = sizeof(wcPanel);
@@ -334,6 +341,7 @@ bool CNicoJK::Initialize()
 	wcPanel.hInstance = g_hinstDLL;
 	wcPanel.lpszClassName = TEXT("ru.jk.panel");
 	if (RegisterClassEx(&wcPanel) == 0) {
+		cleanupOleOnFail();
 		return false;
 	}
 	WNDCLASSEX wcPanelPopup = {};
@@ -343,6 +351,8 @@ bool CNicoJK::Initialize()
 	wcPanelPopup.hInstance = g_hinstDLL;
 	wcPanelPopup.lpszClassName = TEXT("ru.jk.panelpopup");
 	if (RegisterClassEx(&wcPanelPopup) == 0) {
+		UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
+		cleanupOleOnFail();
 		return false;
 	}
 	WNDCLASSEX wc = {};
@@ -350,9 +360,12 @@ bool CNicoJK::Initialize()
 	wc.style = CS_VREDRAW | CS_HREDRAW;
 	wc.lpfnWndProc = ForceWindowProc;
 	wc.hInstance = g_hinstDLL;
-	wc.hbrBackground = CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
+	wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
 	wc.lpszClassName = TEXT("ru.jk.force");
 	if (RegisterClassEx(&wc) == 0) {
+		UnregisterClass(TEXT("ru.jk.panelpopup"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
+		cleanupOleOnFail();
 		return false;
 	}
 	WNDCLASSEX wcHelp = {};
@@ -364,6 +377,10 @@ bool CNicoJK::Initialize()
 	wcHelp.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
 	wcHelp.lpszClassName = TEXT("ru.jk.help");
 	if (RegisterClassEx(&wcHelp) == 0) {
+		UnregisterClass(TEXT("ru.jk.force"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panelpopup"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
+		cleanupOleOnFail();
 		return false;
 	}
 	WNDCLASSEX wcLogin = {};
@@ -375,6 +392,11 @@ bool CNicoJK::Initialize()
 	wcLogin.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
 	wcLogin.lpszClassName = TEXT("ru.jk.login");
 	if (RegisterClassEx(&wcLogin) == 0) {
+		UnregisterClass(TEXT("ru.jk.help"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.force"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panelpopup"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
+		cleanupOleOnFail();
 		return false;
 	}
 	// 初期化処理
@@ -399,6 +421,12 @@ bool CNicoJK::Initialize()
 	// フィルタグラフを取得できないバージョンではAPIフックを使う
 	bool bSetHookOsdCompositor = m_pApp->GetVersion() < TVTest::MakeVersion(0, 9, 0);
 	if (!commentWindow_.Initialize(g_hinstDLL, &bEnableOsdCompositor, bSetHookOsdCompositor)) {
+		UnregisterClass(TEXT("ru.jk.login"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.help"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.force"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panelpopup"), g_hinstDLL);
+		UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
+		cleanupOleOnFail();
 		return false;
 	}
 	if (bEnableOsdCompositor) {
@@ -468,7 +496,6 @@ bool CNicoJK::Initialize()
 
 bool CNicoJK::Finalize()
 {
-	OleUninitialize();
 	// 終了処理
 	TogglePlugin(false);
 	// パネルウィンドウを破棄
@@ -481,6 +508,15 @@ bool CNicoJK::Finalize()
 		bDragAcceptFiles_ = false;
 	}
 	commentWindow_.Finalize();
+	UnregisterClass(TEXT("ru.jk.login"), g_hinstDLL);
+	UnregisterClass(TEXT("ru.jk.help"), g_hinstDLL);
+	UnregisterClass(TEXT("ru.jk.force"), g_hinstDLL);
+	UnregisterClass(TEXT("ru.jk.panelpopup"), g_hinstDLL);
+	UnregisterClass(TEXT("ru.jk.panel"), g_hinstDLL);
+	if (bOleInitialized_) {
+		OleUninitialize();
+		bOleInitialized_ = false;
+	}
 	return true;
 }
 
@@ -607,7 +643,7 @@ void CNicoJK::CheckRecordingThread(DWORD processID)
 			if (WriteFile(pipe, cmdViewAppGetStatus, sizeof(cmdViewAppGetStatus), &n, nullptr) && n == sizeof(cmdViewAppGetStatus)) {
 				DWORD res[3];
 				n = 0;
-				for (DWORD m; n < sizeof(res) && ReadFile(pipe, reinterpret_cast<BYTE*>(res) + n, sizeof(res) - n, &m, nullptr); n += m);
+				for (DWORD m; n < sizeof(res) && ReadFile(pipe, reinterpret_cast<BYTE*>(res) + n, sizeof(res) - n, &m, nullptr) && m != 0; n += m);
 				if (n == sizeof(res) && res[0] == CMD_SUCCESS) {
 					bRecording_ = res[2] == VIEW_APP_ST_REC;
 				}
@@ -1649,11 +1685,9 @@ void CNicoJK::ShowLocalCommandHelp()
 {
 	if (!hHelpWindow_) {
 		RECT rc = {};
-		if (hForce_) {
-			GetWindowRect(hForce_, &rc);
-		}
-		int x = rc.left ? rc.left + 32 : CW_USEDEFAULT;
-		int y = rc.top ? rc.top + 32 : CW_USEDEFAULT;
+		bool bHasRect = hForce_ && GetWindowRect(hForce_, &rc);
+		int x = bHasRect ? rc.left + 32 : CW_USEDEFAULT;
+		int y = bHasRect ? rc.top + 32 : CW_USEDEFAULT;
 		int w = 520;
 		int h = 320;
 		hHelpWindow_ = CreateWindowEx(WS_EX_TOOLWINDOW, TEXT("ru.jk.help"), TEXT("NicoJK - ローカルコマンド"),
@@ -1674,11 +1708,9 @@ void CNicoJK::ShowNicoLoginWindow()
 {
 	if (!hLoginWindow_) {
 		RECT rc = {};
-		if (hForce_) {
-			GetWindowRect(hForce_, &rc);
-		}
-		int x = rc.left ? rc.left + 48 : CW_USEDEFAULT;
-		int y = rc.top ? rc.top + 48 : CW_USEDEFAULT;
+		bool bHasRect = hForce_ && GetWindowRect(hForce_, &rc);
+		int x = bHasRect ? rc.left + 48 : CW_USEDEFAULT;
+		int y = bHasRect ? rc.top + 48 : CW_USEDEFAULT;
 		int w = 520;
 		int h = 230;
 		hLoginWindow_ = CreateWindowEx(WS_EX_TOOLWINDOW, TEXT("ru.jk.login"), TEXT("NicoJK - ニコニコログイン"),
@@ -1753,6 +1785,8 @@ void CNicoJK::RequestJkcnslLoginSettings(bool bAfterLogin)
 	if (loginSettingsStream_.Send(hForce_, WMS_LOGIN_SETTINGS, 'S', "")) {
 		loginSettingsState_ = bAfterLogin ? LOGIN_SETTINGS_STATE_QUERY_AFTER_LOGIN : LOGIN_SETTINGS_STATE_QUERY;
 		UpdateNicoLoginWindowState(TEXT("jkcnsl設定を取得しています。"));
+	} else {
+		UpdateNicoLoginWindowState(TEXT("jkcnsl設定の取得に失敗しました。"));
 	}
 }
 
@@ -2143,7 +2177,7 @@ void CNicoJK::ProcessLocalPost(LPCTSTR comm)
 		for (auto it = rplList_.begin(); it != rplList_.end(); ++it) {
 			if (it->key / 10 == nArg && it->section == TEXT("CustomReplace")) {
 				bFound = true;
-				it->SetEnabled(cmd[1] == TEXT('a'));
+				it->SetEnabled(cmd[1] == TEXT('a') || cmd[1] == TEXT('A'));
 				TCHAR key[64];
 				_stprintf_s(key, TEXT("Pattern%d("), it->key);
 				OutputMessageLog((key + it->comment + TEXT(")を") + (it->IsEnabled() ? TEXT('有') : TEXT('無')) + TEXT("効にしました。")).c_str());
@@ -2356,10 +2390,11 @@ public:
 		STGMEDIUM stg = {};
 		*pdwEffect = DROPEFFECT_NONE;
 		if (SUCCEEDED(pDO->GetData(&fmt, &stg))) {
-			// HDROP の所有権を WM_DROPFILES に移転。DefWindowProc が DragFinish で解放する。
-			SendMessage(hwndForce_, WM_DROPFILES, reinterpret_cast<WPARAM>(stg.hGlobal), 0);
-			stg.hGlobal = nullptr; // 二重解放防止
-			*pdwEffect = DROPEFFECT_COPY;
+			if (stg.tymed == TYMED_HGLOBAL && stg.hGlobal != nullptr) {
+				// 同期送信で処理し、lParam=1 で呼び出し側所有（DragFinish 不要）を明示して ReleaseStgMedium に任せる
+				SendMessage(hwndForce_, WM_DROPFILES, reinterpret_cast<WPARAM>(stg.hGlobal), 1);
+				*pdwEffect = DROPEFFECT_COPY;
+			}
 		}
 		ReleaseStgMedium(&stg);
 		hasFiles_ = false;
@@ -2670,6 +2705,7 @@ LRESULT CALLBACK CNicoJK::LoginWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, L
 			for (int id : buttonIds) {
 				HWND hButton = GetDlgItem(hwnd, id);
 				if (hButton) {
+					SendMessage(hButton, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
 					SetWindowSubclass(hButton, LoginButtonSubclassProc, 1, reinterpret_cast<DWORD_PTR>(pThis));
 				}
 			}
@@ -2811,20 +2847,30 @@ LRESULT CALLBACK CNicoJK::LoginWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, L
 				if (hOldFont) SelectObject(dis->hDC, hOldFont);
 				return TRUE;
 			}
+			TCHAR szText[64];
+			GetWindowText(dis->hwndItem, szText, _countof(szText));
+			HFONT hFont = reinterpret_cast<HFONT>(SendMessage(dis->hwndItem, WM_GETFONT, 0, 0));
+			HFONT hOldFont = hFont ? reinterpret_cast<HFONT>(SelectObject(dis->hDC, hFont)) : nullptr;
 			HTHEME hTheme = OpenThemeData(dis->hwndItem, L"BUTTON");
 			if (hTheme) {
 				int iStateId = PBS_NORMAL;
 				if (bDisabled)     iStateId = PBS_DISABLED;
 				else if (bPressed) iStateId = PBS_PRESSED;
 				else if (bHot)     iStateId = PBS_HOT;
-				TCHAR szText[64];
-				GetWindowText(dis->hwndItem, szText, _countof(szText));
 				DrawThemeBackground(hTheme, dis->hDC, BP_PUSHBUTTON, iStateId, &dis->rcItem, nullptr);
 				DrawThemeText(hTheme, dis->hDC, BP_PUSHBUTTON, iStateId, szText, -1, DT_CENTER | DT_VCENTER | DT_SINGLELINE, 0, &dis->rcItem);
 				CloseThemeData(hTheme);
-				return TRUE;
+			} else {
+				UINT uState = DFCS_BUTTONPUSH;
+				if (bDisabled)     uState |= DFCS_INACTIVE;
+				else if (bPressed) uState |= DFCS_PUSHED;
+				DrawFrameControl(dis->hDC, &dis->rcItem, DFC_BUTTON, uState);
+				SetBkMode(dis->hDC, TRANSPARENT);
+				SetTextColor(dis->hDC, GetSysColor(bDisabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT));
+				DrawText(dis->hDC, szText, -1, &dis->rcItem, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 			}
-			break;
+			if (hOldFont) SelectObject(dis->hDC, hOldFont);
+			return TRUE;
 		}
 	case WM_DESTROY:
 		if (pThis) {
@@ -2894,6 +2940,7 @@ static std::wstring LogColorToHex(COLORREF cr) {
 
 static std::wstring LogJsonEsc(const wchar_t* s) {
 	std::wstring r;
+	if (!s) return r;
 	for (; *s; ++s) {
 		switch (*s) {
 		case L'"':  r += L"\\\""; break;
@@ -3204,10 +3251,9 @@ void CNicoJK::ApplyLogWV2Theme()
 	swprintf_s(msg, L"{\"cmd\":\"thm\",\"bg\":\"%s\",\"fg\":\"%s\",\"sb\":\"%s\"}",
 	    LogColorToHex(bg).c_str(), LogColorToHex(fg).c_str(), LogColorToHex(sb).c_str());
 	pLogWV2_->PostWebMessageAsString(msg);
-	wchar_t fnt[LF_FACESIZE + 64];
-	swprintf_s(fnt, L"{\"cmd\":\"fnt\",\"nm\":\"%s\",\"sz\":%d}",
-	    LogJsonEsc(s_.forceFontName).c_str(), s_.forceFontSize);
-	pLogWV2_->PostWebMessageAsString(fnt);
+	std::wstring fnt = L"{\"cmd\":\"fnt\",\"nm\":\"" + LogJsonEsc(s_.forceFontName) +
+	    L"\",\"sz\":" + std::to_wstring(s_.forceFontSize) + L"}";
+	pLogWV2_->PostWebMessageAsString(fnt.c_str());
 	pLogWV2_->PostWebMessageAsString(currentJK_ >= 0 ?
 		L"{\"cmd\":\"input_visible\",\"show\":true}" :
 		L"{\"cmd\":\"input_visible\",\"show\":false}");
@@ -3228,14 +3274,13 @@ void CNicoJK::ApplyLogWV2Theme()
 
 void CNicoJK::SendLogWV2AboneUpdate(LPCTSTR marker, bool state)
 {
-	if (!pLogWV2_ || !logWV2Ready_) return;
+	if (!pLogWV2_ || !logWV2Ready_ || !marker) return;
 	// DOM の data-m は "a:" プレフィックスを除いて格納されているため合わせる
 	const wchar_t* m = marker;
-	if (m && !wcsncmp(m, L"a:", 2)) m += 2;
-	wchar_t msg[300];
-	swprintf_s(msg, L"{\"cmd\":\"ab\",\"m\":\"%s\",\"s\":%s}",
-	    LogJsonEsc(m).c_str(), state ? L"true" : L"false");
-	pLogWV2_->PostWebMessageAsString(msg);
+	if (!wcsncmp(m, L"a:", 2)) m += 2;
+	std::wstring msg = L"{\"cmd\":\"ab\",\"m\":\"" + LogJsonEsc(m) +
+	    L"\",\"s\":" + (state ? L"true" : L"false") + L"}";
+	pLogWV2_->PostWebMessageAsString(msg.c_str());
 }
 
 void CNicoJK::SendForceListWV2Update()
@@ -3267,9 +3312,11 @@ void CNicoJK::SendForceListWV2Update()
 		json += LogJsonEsc(it.name.c_str());
 		// 接続中ストリームの先頭2文字を si として送信
 		const std::string& sid = it.chatStreamID.empty() ? it.refugeChatStreamID : it.chatStreamID;
-		json += L"\",\"si\":\"";
+		std::wstring si;
 		for (int i = 0; i < 2 && i < (int)sid.size(); ++i)
-			json += static_cast<wchar_t>(static_cast<unsigned char>(sid[i]));
+			si += static_cast<wchar_t>(static_cast<unsigned char>(sid[i]));
+		json += L"\",\"si\":\"";
+		json += LogJsonEsc(si.c_str());
 		json += L"\",\"ev\":\"";
 		json += LogJsonEsc(pEventName->c_str());
 		json += L"\"}";
@@ -3417,6 +3464,7 @@ void CNicoJK::ChannelWsThreadFunc(HWND hwndForce, std::string wsUri)
 		{
 			ChannelWsConnection connection;
 			if (connection.Connect(url, secure, hChannelWsQuit_)) {
+				static const size_t MAX_WS_JSON_BUF_SIZE = 4 * 1024 * 1024;
 				std::string jsonBuf;
 				WINHTTP_WEB_SOCKET_BUFFER_TYPE type;
 				while (connection.Receive(jsonBuf, type, hChannelWsQuit_)) {
@@ -3428,6 +3476,10 @@ void CNicoJK::ChannelWsThreadFunc(HWND hwndForce, std::string wsUri)
 							delete msg;
 						}
 						jsonBuf.clear();
+					} else if (type != WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE) {
+						jsonBuf.clear();
+					} else if (jsonBuf.size() > MAX_WS_JSON_BUF_SIZE) {
+						break;
 					}
 				}
 				PostMessage(hwndForce, WMS_CHANNEL_WS, 0, 0);
@@ -3747,9 +3799,14 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				            env->CreateCoreWebView2Controller(hwndCap,
 				                Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
 				                    [this, hwndCap](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
-				                        if (FAILED(hr) || !ctrl || !IsWindow(hwndCap)) return S_OK;
+				                        if (FAILED(hr) || !ctrl) return S_OK;
+				                        if (!IsWindow(hwndCap)) { ctrl->Close(); return S_OK; }
 				                        pLogWV2Controller_ = ctrl;
-				                        ctrl->get_CoreWebView2(&pLogWV2_);
+				                        if (FAILED(ctrl->get_CoreWebView2(&pLogWV2_)) || !pLogWV2_) {
+				                            pLogWV2Controller_->Close();
+				                            pLogWV2Controller_.Reset();
+				                            return S_OK;
+				                        }
 				                        Microsoft::WRL::ComPtr<ICoreWebView2Settings> st;
 				                        if (SUCCEEDED(pLogWV2_->get_Settings(&st)) && st) {
 				                            st->put_AreDefaultContextMenusEnabled(FALSE);
@@ -3771,8 +3828,41 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				                                        if (p == std::wstring::npos) return std::wstring();
 				                                        p += nd.size(); std::wstring r;
 				                                        while (p < s.size() && s[p] != L'"') {
-				                                            if (s[p] == L'\\' && p+1 < s.size()) { ++p; r += s[p]; }
-				                                            else r += s[p]; ++p;
+				                                            if (s[p] == L'\\' && p + 1 < s.size()) {
+				                                                ++p;
+				                                                switch (s[p]) {
+				                                                case L'"':  r += L'"';  break;
+				                                                case L'\\': r += L'\\'; break;
+				                                                case L'/':  r += L'/';  break;
+				                                                case L'b':  r += L'\b'; break;
+				                                                case L'f':  r += L'\f'; break;
+				                                                case L'n':  r += L'\n'; break;
+				                                                case L'r':  r += L'\r'; break;
+				                                                case L't':  r += L'\t'; break;
+				                                                case L'u':
+				                                                    if (p + 4 < s.size()) {
+				                                                        unsigned int code = 0;
+				                                                        bool ok = true;
+				                                                        for (int hi = 1; hi <= 4; ++hi) {
+				                                                            wchar_t ch = s[p + hi];
+				                                                            code <<= 4;
+				                                                            if (ch >= L'0' && ch <= L'9') code |= (ch - L'0');
+				                                                            else if (ch >= L'a' && ch <= L'f') code |= (ch - L'a' + 10);
+				                                                            else if (ch >= L'A' && ch <= L'F') code |= (ch - L'A' + 10);
+				                                                            else { ok = false; break; }
+				                                                        }
+				                                                        if (ok) { r += static_cast<wchar_t>(code); p += 4; }
+				                                                        else r += L'u';
+				                                                    } else {
+				                                                        r += L'u';
+				                                                    }
+				                                                    break;
+				                                                default: r += s[p]; break;
+				                                                }
+				                                            } else {
+				                                                r += s[p];
+				                                            }
+				                                            ++p;
 				                                        }
 				                                        return r;
 				                                    };
@@ -3793,9 +3883,10 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				                                        if (!text.empty()) {
 				                                            std::wstring full = mail.empty() ? text : (L"[" + mail + L"]" + text);
 				                                            // lParam でテキストを直接渡す (IDC_CB_POST 経由不要)
-				                                            SendMessage(hwndCap, WM_POST_COMMENT, 0, reinterpret_cast<LPARAM>(full.c_str()));
-				                                            if (pLogWV2_ && logWV2Ready_)
-				                                                pLogWV2_->PostWebMessageAsString(L"{\"cmd\":\"clri\"}");
+				                                            if (SendMessage(hwndCap, WM_POST_COMMENT, 0, reinterpret_cast<LPARAM>(full.c_str()))) {
+				                                                if (pLogWV2_ && logWV2Ready_)
+				                                                    pLogWV2_->PostWebMessageAsString(L"{\"cmd\":\"clri\"}");
+				                                            }
 				                                        }
 				                                        return S_OK;
 				                                    }
@@ -3825,6 +3916,11 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				                                        auto it = logList_.begin(); std::advance(it, logIdx);
 				                                        selected = *it;
 				                                    }
+				                                    POINT ptCursor;
+				                                    if (GetCursorPos(&ptCursor)) {
+				                                        sx = ptCursor.x;
+				                                        sy = ptCursor.y;
+				                                    }
 				                                    SetForegroundWindow(hwndCap);
 				                                    UINT cmd = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, sx, sy, 0, hwndCap, nullptr);
 				                                    DestroyMenu(hMenu);
@@ -3848,7 +3944,7 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				                        pLogWV2_->add_NavigationCompleted(
 				                            Callback<ICoreWebView2NavigationCompletedEventHandler>(
 				                                [this, hwndCap](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
-				                                    if (logWV2Ready_) return S_OK;
+				                                    if (logWV2Ready_ || !IsWindow(hwndCap) || !pLogWV2Controller_ || !pLogWV2_) return S_OK;
 				                                    logWV2Ready_ = true;
 				                                    ApplyLogWV2Theme();
 				                                    if (bDisplayLogList_) {
@@ -3874,7 +3970,7 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				                                    RECT rc; GetClientRect(hwndCap, &rc);
 				                                    PostMessage(hwndCap, WM_SIZE, 0, MAKELPARAM(rc.right, rc.bottom));
 				                                    return S_OK;
-				                                }).Get(), nullptr);
+				                                }).Get(), &logWV2NavToken_);
 				                        ctrl->put_IsVisible(FALSE);
 				                        pLogWV2_->NavigateToString(kLogHtml);
 				                        return S_OK;
@@ -3989,7 +4085,10 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 			m_pApp->SetPluginCommandState(COMMAND_HIDE_FORCE, TVTest::PLUGIN_COMMAND_STATE_DISABLED);
 			m_pApp->SetPluginCommandState(COMMAND_HIDE_COMMENT, TVTest::PLUGIN_COMMAND_STATE_DISABLED);
 			// WebView2 ログ表示を解放
-			if (pLogWV2_) { pLogWV2_->remove_WebMessageReceived(logWV2MsgToken_); }
+			if (pLogWV2_) {
+				pLogWV2_->remove_WebMessageReceived(logWV2MsgToken_);
+				pLogWV2_->remove_NavigationCompleted(logWV2NavToken_);
+			}
 			if (pLogWV2Controller_) { pLogWV2Controller_->Close(); }
 			pLogWV2_.Reset(); pLogWV2Controller_.Reset(); logWV2Ready_ = false;
 			hForce_ = nullptr;
@@ -4021,8 +4120,11 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				dropFileTimeout_ = 1;
 				SetTimer(hwnd, TIMER_OPEN_DROPFILE, 0, nullptr);
 			}
+			if (lParam == 0) {
+				DragFinish(reinterpret_cast<HDROP>(wParam));
+			}
 		}
-		break;
+		return 0;
 	case WM_HSCROLL:
 		if (reinterpret_cast<HWND>(lParam) == GetDlgItem(hwnd, IDC_SLIDER_OPACITY) && LOWORD(wParam) == SB_THUMBTRACK) {
 			SetOpacity(hwnd, HIWORD(wParam) * 255 / 10);
@@ -4412,7 +4514,7 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 							if (logListDisplayedSize_ > 0) --logListDisplayedSize_;
 						}
 						int newCount = (int)logList_.size() - (int)logListDisplayedSize_;
-						if (newCount < 0) {
+						if (newCount < 0 || (logListDisplayedSize_ == 0 && !logList_.empty())) {
 							logListDisplayedSize_ = 0;
 							SendLogWV2Reload();
 							logListDisplayedSize_ = (int)logList_.size();
@@ -4728,8 +4830,6 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 			// ローカルコマンド (@...) の処理
 			if (pFull[0] == TEXT('@')) {
 				ProcessLocalPost(&pFull[1]);
-				if (pLogWV2_ && logWV2Ready_)
-					pLogWV2_->PostWebMessageAsString(L"{\"cmd\":\"clri\"}");
 				return TRUE;
 			}
 			// [mail]comm を解析
@@ -4741,6 +4841,8 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 				if (pFull[i] == TEXT(']')) {
 					_tcsncpy_s(mail, &pFull[1], min(i - 1, static_cast<size_t>(63)));
 					++i;
+				} else {
+					i = 0;
 				}
 			}
 			_tcsncpy_s(comm, _countof(comm), &pFull[i], _TRUNCATE);
@@ -4774,12 +4876,13 @@ LRESULT CNicoJK::ForceWindowProcMain(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM
 					OutputDebugString(post);
 					OutputDebugString(TEXT("\n"));
 #endif
+					return TRUE;
 				} else {
 					OutputMessageLog(TEXT("Error:コメントサーバに接続していません。"));
 				}
 			}
 		}
-		return TRUE;
+		return FALSE;
 	case WM_TOGGLE_LOG_LIST_NG:
 		ToggleLogListNG(static_cast<int>(wParam));
 		return TRUE;

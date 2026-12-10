@@ -36,8 +36,11 @@ private:
 #else
 	int processID_;
 	CAutoResetEvent *recvEvent_;
-	bool bWorkerDestroyed_;
 #endif
+	// ワーカースレッドが終了処理に入った(workerLock_で保護)
+	bool bWorkerDestroyed_;
+	// ワーカースレッドが子プロセスへ終了コマンドを送れた(workerLock_で保護)
+	bool bQuitDelivered_;
 	bool bContinueWorker_;
 	bool bStopWorker_;
 	bool bOpened_;
