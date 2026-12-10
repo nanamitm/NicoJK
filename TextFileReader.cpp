@@ -196,6 +196,11 @@ LONGLONG CTextFileReader::Seek(LONGLONG scale)
 	return nextPos - filePos;
 }
 
+LONGLONG CTextFileReader::Tell() const
+{
+	return fp_ ? my_ftell(fp_.get()) : 0;
+}
+
 #ifdef _WIN32
 // zlib_filefunc64_def構造体のzopen64_file関数のTCHAR版
 void *CTextFileReader::TfopenSFileFuncForZlib(void *opaque, const void *filename, int mode)
