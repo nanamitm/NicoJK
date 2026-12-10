@@ -175,6 +175,7 @@ private:
 	DWORD rts_;
 	DWORD chatCount_;
 	int currentWindowWidth_;
+	int currentWindowHeight_;
 	std::list<CHAT> chatList_;
 	std::list<CHAT> chatPoolList_;
 	// chatList_(リスト構造のみ),chatPoolList_を保護
