@@ -480,6 +480,7 @@ void CCommentWindow::SetCommentSize(int size, int sizeMin, int sizeMax, int line
 
 void CCommentWindow::SetDrawLineCount(int lineDrawCount)
 {
+	WaitForIdleDrawingThread();
 	lineDrawCount_ = lineDrawCount - 0.5;
 }
 
